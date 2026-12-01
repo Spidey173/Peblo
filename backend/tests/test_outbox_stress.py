@@ -6,7 +6,6 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 from app.models.embedding import NoteEmbedding
-from app.models.indexing_job import IndexingJob
 from app.models.note import Note
 from app.services.embedding_service import get_embedding_provider
 from app.services.indexing_service import (

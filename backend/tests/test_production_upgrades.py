@@ -12,7 +12,6 @@ from app.core.config import settings
 from app.core.observability import StructuredJsonFormatter
 from app.models.embedding import NoteEmbedding
 from app.models.indexing_job import IndexingJob
-from app.models.note import Note
 from app.services.ai_service import stream_groq_inference
 from app.services.embedding_service import (
     EmbeddingDimensionMismatchError,
@@ -22,7 +21,7 @@ from app.services.embedding_service import (
     reset_embedding_provider,
 )
 from app.services.indexing_service import execute_indexing_job, process_pending_jobs_once
-from app.services.rag_service import chunk_markdown_with_metadata, hybrid_search
+from app.services.rag_service import chunk_markdown_with_metadata
 
 
 def test_embedding_deterministic_across_process_restarts():
