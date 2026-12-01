@@ -4,6 +4,7 @@ import type {
   AIRequestPayload,
   AIResponse,
   DashboardStats,
+  EvalRun,
   IndexingJob,
   Note,
   NoteCreatePayload,
@@ -247,6 +248,8 @@ export const aiApi = {
   indexingJobs: () => apiClient.get<IndexingJob[]>('/api/ai/indexing-jobs').then((r) => r.data),
   reindex: () =>
     apiClient.post<{ enqueued_notes: number; embedding_model: string }>('/api/ai/reindex').then((r) => r.data),
+  evals: () => apiClient.get<EvalRun[]>('/api/ai/evals').then((r) => r.data),
+  runEval: () => apiClient.post<EvalRun>('/api/ai/evals/run').then((r) => r.data),
   stream: async (
     { note_id, mode, custom_prompt, signal }: StreamOptions,
     onToken?: (token: string) => void,

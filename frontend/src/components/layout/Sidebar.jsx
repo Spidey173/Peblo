@@ -5,7 +5,7 @@ import { useTags, useDeleteTag } from '@/hooks/useTags'
 import { notesApi } from '@/services/api'
 import {
   FileText, Archive, LayoutDashboard, Plus, LogOut,
-  Flame, Moon, Sun, X, Search, Download, Brain
+  Flame, Moon, Sun, X, Search, Download, Brain, Activity
 } from 'lucide-react'
 import { useTheme } from '@/context/ThemeContext'
 import clsx from 'clsx'
@@ -175,6 +175,12 @@ export default function Sidebar({ isOpen, onClose }) {
             to="/dashboard"
             icon={<LayoutDashboard size={15} />}
             label="Dashboard"
+            onClick={handleNav}
+          />
+          <NavItem
+            to="/evals"
+            icon={<Activity size={15} />}
+            label="RAG Evals"
             onClick={handleNav}
           />
           <NavItem

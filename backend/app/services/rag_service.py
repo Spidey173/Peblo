@@ -299,7 +299,9 @@ async def synthesize_vault_answer(
     query: str,
     sources: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Synthesize a grounded RAG answer from pre-retrieved sources without holding a DB session."""
+    """Synthesize a grounded RAG answer with inline chunk citations and claim verification."""
+    from app.services.citation_verifier import get_claim_verifier
+
     if not sources:
         return {
             "answer": "No sufficiently relevant notes were found in your vault for this question. Create or index notes on this topic and try again.",
@@ -307,14 +309,23 @@ async def synthesize_vault_answer(
             "suggested_title": "No Matching Notes",
             "sources": [],
             "prompt_version": RAG_PROMPT_VERSION,
+            "verification": {
+                "verifier": get_claim_verifier().name,
+                "faithfulness_score": 1.0,
+                "has_unsupported_claims": False,
+                "unsupported_claims": [],
+                "claims": [],
+            },
         }
 
     context_blocks: List[str] = []
     used_chars = 0
     included_sources: List[Dict[str, Any]] = []
     for s in sources:
+        cid = s.get("chunk_id") or f"{s['note_id']}:{s.get('chunk_index', 0)}"
+        s["chunk_id"] = cid
         heading_meta = f" | Section: {s['heading_path']}" if s.get("heading_path") else ""
-        block = f"### [Source: {s['title']}{heading_meta} | Note ID: {s['note_id']}]\n{s['chunk_text']}"
+        block = f"### [Chunk: {cid} | Source: {s['title']}{heading_meta} | Note ID: {s['note_id']}]\n{s['chunk_text']}"
         if used_chars + len(block) > settings.RAG_MAX_CONTEXT_CHARS and context_blocks:
             break
         context_blocks.append(block)
@@ -324,14 +335,14 @@ async def synthesize_vault_answer(
     context_str = "\n\n---\n\n".join(context_blocks)
 
     system_prompt = """You are the Peblo Vault Brain Copilot.
-Answer user queries grounded STRICTLY in the provided personal note excerpts.
+Answer user queries grounded STRICTLY in the provided personal note chunks.
 Rules:
 1. Synthesize a clear, structured answer addressing the user's question.
-2. Cite the relevant note title inline using [Source: Note Title].
-3. Never fabricate facts not present in the excerpts; explicitly state what is missing if context is incomplete.
+2. Every factual claim MUST include an inline chunk ID citation formatted exactly as [Chunk: <chunk_id>].
+3. Never fabricate facts not present in the chunks; explicitly state what is missing if context is incomplete.
 4. Return ONLY valid JSON with this schema:
 {
-  "summary": "Detailed grounded answer with [Source: Note Title] citations",
+  "summary": "Detailed grounded answer where every claim has [Chunk: <chunk_id>] citations",
   "action_items": ["Concrete next steps mentioned in the notes, if any"],
   "suggested_title": "Short descriptive title"
 }"""
@@ -344,6 +355,7 @@ Rules:
         },
     ]
 
+    verifier = get_claim_verifier()
     try:
         model_name = settings.GROQ_MODEL or "qwen/qwen3.8-27b"
         llm_result = await _call_groq_api(messages, model_name)
@@ -353,24 +365,30 @@ Rules:
         if isinstance(action_items, str):
             action_items = [action_items]
 
+        verification = await verifier.verify_async(answer, included_sources)
         return {
             "answer": answer,
             "action_items": action_items,
             "suggested_title": data.get("suggested_title", "Vault Query"),
             "sources": included_sources,
             "prompt_version": RAG_PROMPT_VERSION,
+            "verification": verification,
         }
     except Exception:
         logger.exception("Error during Ask Vault RAG inference")
+        fallback_answer = (
+            f"LLM synthesis is temporarily unavailable. Found {len(included_sources)} relevant excerpts:\n\n"
+            + "\n\n".join(
+                [f"**[Chunk: {s['chunk_id']} | {s['title']}]**:\n> {s['chunk_text']}" for s in included_sources]
+            )
+        )
         return {
-            "answer": (
-                f"LLM synthesis is temporarily unavailable. Found {len(included_sources)} relevant excerpts:\n\n"
-                + "\n\n".join([f"**[Source: {s['title']}]**:\n> {s['chunk_text']}" for s in included_sources])
-            ),
+            "answer": fallback_answer,
             "action_items": [],
             "suggested_title": query[:60],
             "sources": included_sources,
             "prompt_version": RAG_PROMPT_VERSION,
+            "verification": verifier.verify(fallback_answer, included_sources),
         }
 
 

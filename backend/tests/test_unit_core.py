@@ -214,3 +214,33 @@ def test_rag_evaluation_metrics_meet_threshold():
     assert [c["chunk_id"] for c in NoOpReranker().rerank("pgvector HNSW", cands, top_k=1)] == ["a"]
     reranked = CrossEncoderReranker().rerank("pgvector HNSW", cands, top_k=2)
     assert reranked[0]["chunk_id"] == "b"
+
+
+def test_citation_verifier_flags_unsupported_claims():
+    from app.services.citation_verifier import LexicalNLIClaimVerifier
+
+    verifier = LexicalNLIClaimVerifier()
+    sources = [
+        {
+            "chunk_id": "chunk-occ-1",
+            "note_id": "note-occ",
+            "title": "OCC Design",
+            "chunk_text": "Peblo prevents lost updates using conditional SQL UPDATE with HTTP 409 Conflict.",
+        }
+    ]
+
+    supported_answer = (
+        "Peblo prevents lost updates using conditional SQL UPDATE and returns HTTP 409 Conflict [Chunk: chunk-occ-1]."
+    )
+    res_ok = verifier.verify(supported_answer, sources)
+    assert res_ok["has_unsupported_claims"] is False
+    assert res_ok["faithfulness_score"] == 1.0
+
+    mixed_answer = (
+        "Peblo prevents lost updates using conditional SQL UPDATE [Chunk: chunk-occ-1]. "
+        "It also deploys 99 Kubernetes clusters automatically."
+    )
+    res_bad = verifier.verify(mixed_answer, sources)
+    assert res_bad["has_unsupported_claims"] is True
+    assert len(res_bad["unsupported_claims"]) == 1
+    assert res_bad["faithfulness_score"] == 0.5

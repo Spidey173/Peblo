@@ -102,6 +102,7 @@ export interface AIResponse {
 }
 
 export interface VaultSource {
+  chunk_id?: string | null
   note_id: string
   title: string
   chunk_index: number
@@ -112,12 +113,43 @@ export interface VaultSource {
   lexical_score: number
 }
 
+export interface ClaimVerification {
+  text: string
+  cited_chunk_ids: string[]
+  supported: boolean
+  confidence: number
+  reason: string
+}
+
+export interface AnswerVerification {
+  verifier: string
+  faithfulness_score: number
+  has_unsupported_claims: boolean
+  unsupported_claims: string[]
+  claims: ClaimVerification[]
+}
+
 export interface VaultQueryResponse {
   answer: string
   action_items: string[]
   suggested_title?: string | null
   sources: VaultSource[]
   prompt_version?: string | null
+  verification?: AnswerVerification | null
+}
+
+export interface EvalRun {
+  id: string
+  dataset_name: string
+  provider: string
+  mode: string
+  faithfulness: number
+  answer_relevance: number
+  context_precision: number
+  recall_at_3: number
+  mrr: number
+  passed_gate: boolean
+  created_at: string
 }
 
 export interface VaultStatusResponse {

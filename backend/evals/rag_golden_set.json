@@ -1,0 +1,67 @@
+{
+  "notes": [
+    {
+      "id": "note-occ",
+      "title": "Atomic Optimistic Concurrency Control",
+      "content": "# OCC Design\n\nPeblo prevents lost updates using a conditional SQL UPDATE with WHERE version = :expected RETURNING version. Stale writers receive HTTP 409 Conflict with the authoritative server note."
+    },
+    {
+      "id": "note-outbox",
+      "title": "Durable Outbox Indexing Worker",
+      "content": "# Outbox Pattern\n\nNote saves enqueue an indexing_jobs row in the same database transaction. Workers claim jobs via FOR UPDATE SKIP LOCKED and fence commits with lease_token and lease_generation."
+    },
+    {
+      "id": "note-fts",
+      "title": "PostgreSQL Hybrid Search & RRF",
+      "content": "# Hybrid Search\n\nPeblo fuses pgvector HNSW cosine similarity with native PostgreSQL full-text search using a generated tsvector column, GIN index, websearch_to_tsquery, and Reciprocal Rank Fusion."
+    },
+    {
+      "id": "note-auth",
+      "title": "HttpOnly Cookie Auth & CSRF",
+      "content": "# Auth Security\n\nRefresh tokens are stored in HttpOnly SameSite=Strict cookies scoped to /api/auth, while short-lived access tokens stay in memory. Double-submit X-CSRF-Token headers protect refresh and logout."
+    },
+    {
+      "id": "note-sse",
+      "title": "SSE Connection Pool Safety",
+      "content": "# SSE Streaming\n\nStreaming endpoints load a detached NoteSnapshot and close the SQLAlchemy session before opening the Groq SSE stream, avoiding connection pool exhaustion."
+    }
+  ],
+  "queries": [
+    {
+      "id": "g1",
+      "query": "How does Peblo prevent lost updates during concurrent note edits?",
+      "expected_note_ids": ["note-occ"],
+      "expected_keywords": ["version", "409", "update"]
+    },
+    {
+      "id": "g2",
+      "query": "How does the background indexing worker prevent split-brain commits?",
+      "expected_note_ids": ["note-outbox"],
+      "expected_keywords": ["skip locked", "lease_token", "outbox"]
+    },
+    {
+      "id": "g3",
+      "query": "How does hybrid search combine pgvector and full-text search?",
+      "expected_note_ids": ["note-fts"],
+      "expected_keywords": ["tsvector", "gin", "reciprocal rank fusion"]
+    },
+    {
+      "id": "g4",
+      "query": "Where are refresh tokens stored and how is CSRF prevented?",
+      "expected_note_ids": ["note-auth"],
+      "expected_keywords": ["httponly", "samesite=strict", "csrf"]
+    },
+    {
+      "id": "g5",
+      "query": "Why do SSE streams not exhaust the database connection pool?",
+      "expected_note_ids": ["note-sse"],
+      "expected_keywords": ["notesnapshot", "close", "session"]
+    },
+    {
+      "id": "g6-neg",
+      "query": "What is the recipe for chocolate lava cake?",
+      "expected_note_ids": [],
+      "expected_keywords": []
+    }
+  ]
+}

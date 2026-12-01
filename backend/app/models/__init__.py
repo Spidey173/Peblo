@@ -5,3 +5,4 @@ from app.models.ai_generation import AIGeneration  # noqa: F401
 from app.models.embedding import NoteEmbedding  # noqa: F401
 from app.models.indexing_job import IndexingJob  # noqa: F401
 from app.models.refresh_token import RefreshToken  # noqa: F401
+from app.models.eval_run import EvalRun  # noqa: F401

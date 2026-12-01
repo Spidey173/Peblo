@@ -17,7 +17,7 @@ def test_alembic_migration_and_pgvector_extension(db_session):
     assert ext == "vector"
 
     version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0005_fts_tsvector_gin"
+    assert version == "0006_eval_runs"
 
     for idx_name in ("ix_note_embeddings_embedding_hnsw", "ix_note_embeddings_search_vector_gin"):
         idx = db_session.execute(

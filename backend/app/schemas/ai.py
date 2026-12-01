@@ -39,6 +39,7 @@ class VaultQueryRequest(BaseModel):
 
 
 class VaultSourceOut(BaseModel):
+    chunk_id: Optional[str] = None
     note_id: str
     title: str
     chunk_index: int
@@ -49,12 +50,29 @@ class VaultSourceOut(BaseModel):
     lexical_score: float
 
 
+class ClaimVerificationOut(BaseModel):
+    text: str
+    cited_chunk_ids: List[str] = []
+    supported: bool
+    confidence: float
+    reason: str
+
+
+class AnswerVerificationOut(BaseModel):
+    verifier: str
+    faithfulness_score: float
+    has_unsupported_claims: bool
+    unsupported_claims: List[str] = []
+    claims: List[ClaimVerificationOut] = []
+
+
 class VaultQueryResponse(BaseModel):
     answer: str
     action_items: List[str] = []
     suggested_title: Optional[str] = None
     sources: List[VaultSourceOut] = []
     prompt_version: Optional[str] = None
+    verification: Optional[AnswerVerificationOut] = None
 
 
 class VaultStatusResponse(BaseModel):
@@ -86,3 +104,19 @@ class IndexingJobOut(BaseModel):
 class ReindexResponse(BaseModel):
     enqueued_notes: int
     embedding_model: str
+
+
+class EvalRunOut(BaseModel):
+    id: str
+    dataset_name: str
+    provider: str
+    mode: str
+    faithfulness: float
+    answer_relevance: float
+    context_precision: float
+    recall_at_3: float
+    mrr: float
+    passed_gate: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

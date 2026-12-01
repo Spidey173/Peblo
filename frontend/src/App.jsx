@@ -7,6 +7,7 @@ import SignupPage from '@/pages/SignupPage'
 import NotesPage from '@/pages/NotesPage'
 import NoteEditorPage from '@/pages/NoteEditorPage'
 import DashboardPage from '@/pages/DashboardPage'
+import EvalsPage from '@/pages/EvalsPage'
 import PublicNotePage from '@/pages/PublicNotePage'
 import ArchivedPage from '@/pages/ArchivedPage'
 
@@ -35,13 +36,13 @@ export default function App() {
           <Route path="/share/:token" element={<PublicNotePage />} />
 
           {/* Protected app routes */}
-          <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/notes" replace />} />
             <Route path="notes" element={<NotesPage />} />
             <Route path="notes/:id" element={<NoteEditorPage />} />
             <Route path="archived" element={<ArchivedPage />} />
             <Route path="dashboard" element={<DashboardPage />} />
+            <Route path="evals" element={<EvalsPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/notes" replace />} />

@@ -12,12 +12,14 @@ from app.core.deps import AuthenticatedUser, get_current_user, get_current_user_
 from app.core.rate_limit import rate_limiter
 from app.db.database import SessionLocal, get_db
 from app.models.embedding import NoteEmbedding
+from app.models.eval_run import EvalRun
 from app.models.indexing_job import IndexingJob
 from app.models.note import Note
 from app.models.user import User
 from app.schemas.ai import (
     AIRequest,
     AIResponse,
+    EvalRunOut,
     IndexingJobOut,
     ReindexResponse,
     VaultQueryRequest,
@@ -333,3 +335,53 @@ def trigger_reindex(
     )
     count = enqueue_reindex_for_user(db, current_user.id)
     return ReindexResponse(enqueued_notes=count, embedding_model=settings.EMBEDDING_MODEL)
+
+
+@router.get("/evals", response_model=List[EvalRunOut])
+def list_eval_runs(
+    limit: int = Query(30, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ = current_user
+    return db.query(EvalRun).order_by(EvalRun.created_at.asc()).limit(limit).all()
+
+
+@router.post("/evals/run", response_model=EvalRunOut, status_code=status.HTTP_201_CREATED)
+def trigger_golden_eval_run(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="ai:evals_run",
+        ip_limit=10,
+        user_id=current_user.id,
+        user_limit=10,
+        category="write",
+    )
+    from pathlib import Path
+    from evals.evaluate_rag import run_evaluation
+
+    dataset_path = Path(__file__).resolve().parents[2] / "evals" / "rag_golden_set.json"
+    report = run_evaluation(dataset_path, k=3, mode="hybrid", fusion="rrf")
+    m = report["metrics"]
+    passed = (
+        m["recall_at_3"] >= 0.85 and m["mrr"] >= 0.75 and m["faithfulness"] >= 0.80 and m["context_precision"] >= 0.75
+    )
+    row = EvalRun(
+        dataset_name="rag_golden_set.json",
+        provider=report["provider"],
+        mode="hybrid_rrf",
+        faithfulness=float(m["faithfulness"]),
+        answer_relevance=float(m["answer_relevance"]),
+        context_precision=float(m["context_precision"]),
+        recall_at_3=float(m["recall_at_3"]),
+        mrr=float(m["mrr"]),
+        passed_gate=passed,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row

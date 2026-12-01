@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     RERANKER_ENABLED: bool = False
     RERANKER_MODEL: str = "BAAI/bge-reranker-base"
     RERANKER_CANDIDATES: int = 20
+    CITATION_VERIFIER_MODE: str = "nli_heuristic"  # nli_heuristic | llm_judge
     INDEXING_WORKER_ENABLED: bool = True
     INDEXING_POLL_INTERVAL_SECONDS: float = 2.0
     INDEXING_MAX_ATTEMPTS: int = 5

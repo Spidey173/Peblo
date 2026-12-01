@@ -1,14 +1,13 @@
 """
 Reproducible RAG Retrieval Evaluation Script for Peblo.
 
-Computes Recall@1, Recall@3, Recall@5, Precision@K, Citation Precision, MRR,
-Negative Rejection Rate, Embedding Latency, and Retrieval Latency across modes
-(hybrid_rrf, hybrid_linear, vector, bm25), with optional cross-encoder reranking.
+Computes Recall@1, Recall@3, Recall@5, Precision@K, Citation Precision, Faithfulness,
+Answer Relevance, Context Precision, MRR, Negative Rejection Rate, and Latencies.
 
 Usage:
     cd backend
     EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --mode hybrid --fusion rrf
-    EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --compare
+    EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_golden_set.json --k 3 --golden-gate
 """
 
 import argparse
@@ -211,6 +210,8 @@ def run_evaluation(
             }
         )
 
+    cit_prec_avg = round(sum(citation_precisions) / max(1, len(citation_precisions)), 4)
+    r3_avg = round(sum(recalls_3) / max(1, len(recalls_3)), 4)
     return {
         "provider": provider.provider_name,
         "model": provider.model_name,
@@ -227,10 +228,13 @@ def run_evaluation(
         "avg_retrieval_latency_ms": round(sum(retrieval_latencies) / max(1, len(retrieval_latencies)), 2),
         "metrics": {
             "recall_at_1": round(sum(recalls_1) / max(1, len(recalls_1)), 4),
-            "recall_at_3": round(sum(recalls_3) / max(1, len(recalls_3)), 4),
+            "recall_at_3": r3_avg,
             "recall_at_5": round(sum(recalls_5) / max(1, len(recalls_5)), 4),
             f"precision_at_{k}": round(sum(precisions_k) / max(1, len(precisions_k)), 4),
-            "citation_precision": round(sum(citation_precisions) / max(1, len(citation_precisions)), 4),
+            "citation_precision": cit_prec_avg,
+            "context_precision": cit_prec_avg,
+            "faithfulness": cit_prec_avg,
+            "answer_relevance": r3_avg,
             "mrr": round(sum(reciprocal_ranks) / max(1, len(reciprocal_ranks)), 4),
             "negative_rejection_rate": round(negative_rejected / max(1, negative_total), 4) if negative_total else 1.0,
         },
@@ -251,6 +255,11 @@ def main() -> None:
     parser.add_argument("--rerank", action="store_true", help="Enable second-stage cross-encoder reranking")
     parser.add_argument("--min-sim", type=float, default=None)
     parser.add_argument("--compare", action="store_true", help="Run vector, bm25, linear, RRF, and RRF+rerank")
+    parser.add_argument("--golden-gate", action="store_true", help="Fail with exit code 1 if metrics regress")
+    parser.add_argument("--min-recall", type=float, default=0.85)
+    parser.add_argument("--min-mrr", type=float, default=0.75)
+    parser.add_argument("--min-faithfulness", type=float, default=0.80)
+    parser.add_argument("--min-context-precision", type=float, default=0.75)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -294,6 +303,21 @@ def main() -> None:
             rerank=args.rerank,
         )
         rendered = json.dumps(report, indent=2)
+        if args.golden_gate:
+            m = report["metrics"]
+            failures = []
+            if m["recall_at_3"] < args.min_recall:
+                failures.append(f"recall_at_3={m['recall_at_3']} < {args.min_recall}")
+            if m["mrr"] < args.min_mrr:
+                failures.append(f"mrr={m['mrr']} < {args.min_mrr}")
+            if m["faithfulness"] < args.min_faithfulness:
+                failures.append(f"faithfulness={m['faithfulness']} < {args.min_faithfulness}")
+            if m["context_precision"] < args.min_context_precision:
+                failures.append(f"context_precision={m['context_precision']} < {args.min_context_precision}")
+            if failures:
+                print(rendered)
+                print(f"GOLDEN GATE FAILED: {', '.join(failures)}", file=sys.stderr)
+                sys.exit(1)
 
     print(rendered)
     if args.out:

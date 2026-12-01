@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAskVault, useVaultStatus } from '@/hooks/useAI'
 import {
   Brain, Sparkles, X, CornerDownLeft,
-  FileText, Zap, Layers, Check, Copy
+  FileText, Zap, Layers, Check, Copy, AlertTriangle, ShieldCheck
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -161,6 +161,33 @@ export default function VaultCopilotDrawer({ isOpen, onClose }) {
                   <div className="text-ash-200 leading-relaxed font-sans whitespace-pre-wrap [html:not(.dark)_&]:text-[#2B2420]">
                     {result.answer}
                   </div>
+                  {result.verification && (
+                    <div
+                      data-testid="citation-verification-banner"
+                      className={`mt-3 p-2.5 rounded border text-[11px] font-mono ${result.verification.has_unsupported_claims ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'}`}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        {result.verification.has_unsupported_claims ? (
+                          <>
+                            <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+                            <span>Warning: Unsupported claims detected ({Math.round(result.verification.faithfulness_score * 100)}% verified)</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck size={13} className="text-emerald-400 shrink-0" />
+                            <span>All claims verified against cited chunks ({Math.round(result.verification.faithfulness_score * 100)}%)</span>
+                          </>
+                        )}
+                      </div>
+                      {result.verification.has_unsupported_claims && result.verification.unsupported_claims?.length > 0 && (
+                        <ul className="mt-1.5 space-y-1 text-[10px] text-amber-200/90 list-disc list-inside">
+                          {result.verification.unsupported_claims.map((claim, i) => (
+                            <li key={i}>{claim}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Directives / Action items if any */}
@@ -198,6 +225,11 @@ export default function VaultCopilotDrawer({ isOpen, onClose }) {
                             <span className="font-display font-semibold text-xs text-ash-100 group-hover:text-magma-blaze transition-colors flex items-center gap-1.5 truncate [html:not(.dark)_&]:text-[#1E1916]">
                               <FileText size={12} className="text-ash-500 shrink-0" />
                               {s.title}
+                              {s.chunk_id && (
+                                <span className="text-[9px] font-mono text-ash-500 px-1 py-0.5 rounded bg-obsidian-900 border border-obsidian-800">
+                                  {s.chunk_id.slice(0, 8)}
+                                </span>
+                              )}
                             </span>
                             <span className="badge text-[9px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
                               {Math.round(s.score * 100)}% match

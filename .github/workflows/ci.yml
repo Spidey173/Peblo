@@ -89,12 +89,14 @@ jobs:
         run: |
           PYTHONPATH=. pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=84
 
-      - name: Run Reproducible RAG Retrieval Evaluation
+      - name: Run Reproducible RAG Retrieval Evaluation & Golden Gate
         working-directory: backend
         env:
           ENV: test
           EMBEDDING_PROVIDER: test_deterministic
-        run: PYTHONPATH=. python evals/evaluate_rag.py --k 3
+        run: |
+          PYTHONPATH=. python evals/evaluate_rag.py --k 3
+          PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_golden_set.json --k 3 --golden-gate
 
   test-and-build-frontend:
     name: Frontend Lint, Typecheck, Tests & Production Build
