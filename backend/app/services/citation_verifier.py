@@ -187,8 +187,11 @@ class LLMJudgeClaimVerifier(LexicalNLIClaimVerifier):
                 {
                     "role": "system",
                     "content": (
-                        "You are a strict citation verifier. Given source chunks and claims, return ONLY JSON: "
-                        '{"unsupported": ["exact claim text not directly supported by its cited chunk"]}'
+                        "You are a strict citation verifier. For each claim, verify every entity, number, and mechanism "
+                        "against its cited chunk and quote the exact supporting span from the chunk before deciding. "
+                        "Flag any claim that introduces an unsupported entity, number, or mechanism. Return ONLY JSON: "
+                        '{"verdicts": [{"claim": "claim text", "supported": true/false, "supporting_span": "exact quote or NONE"}], '
+                        '"unsupported": ["exact claim text not directly supported by its cited chunk"]}'
                     ),
                 },
                 {
@@ -199,10 +202,13 @@ class LLMJudgeClaimVerifier(LexicalNLIClaimVerifier):
             res = await _call_groq_api(messages, settings.GROQ_MODEL or "qwen/qwen3.8-27b")
             data = res.get("data", res) if isinstance(res, dict) else {}
             flagged = set(data.get("unsupported", []) or [])
+            for v_item in data.get("verdicts", []) or []:
+                if isinstance(v_item, dict) and v_item.get("supported") is False and v_item.get("claim"):
+                    flagged.add(str(v_item["claim"]))
             if flagged:
 
                 def _norm(s: str) -> str:
-                    return re.sub(r"\s+", " ", _CHUNK_CITE_RE.sub("", s)).strip().rstrip(".").lower()
+                    return re.sub(r"\s+", " ", _CHUNK_CITE_RE.sub("", s)).rstrip(" .!?").strip().lower()
 
                 norm_flagged = {_norm(f) for f in flagged if isinstance(f, str) and f.strip()}
                 for c in heuristic_report["claims"]:

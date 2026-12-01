@@ -52,8 +52,8 @@ Measured reproducibly via `backend/evals/evaluate_rag.py` (`k=3`, `RRF k=60`, `R
 ## Known Limitations
 
 - **Offline Retrieval Harness:** `evaluate_rag.py` benchmarks in-memory Python BM25 + cosine similarity rather than live PostgreSQL `pgvector` HNSW + `tsvector` GIN queries at scale.
-- **FTS Gate vs. Pure-Synonym Recall:** Enabling `RAG_REQUIRE_FTS_FOR_ANSWER=true` with `RAG_MIN_SEMANTIC_SIMILARITY=0.60` raises `fastembed` `Negative Rejection Rate` from `0.0000` to `1.0000` on `rag_golden_set.json`, at the cost of rejecting zero-overlap synonym queries (`Recall@3` drops from `1.0000` to `0.7778` on `rag_adversarial_dataset.json`).
-- **Claim Verifier Recall:** Both `LexicalNLIClaimVerifier` and `LLMJudgeClaimVerifier` (`qwen/qwen3.8-27b`) measured `Precision=1.0000`, `Recall=0.6667`, `F1=0.8000` on `cv01`–`cv12`, missing entity/mechanism substitutions that share high prefix overlap (`cv02`, `cv05`).
+- **Gate Trade-Off & Held-Out Performance:** On [`rag_heldout_set.json`](backend/evals/rag_heldout_set.json) (`20` queries: `6` normal, `6` zero-overlap paraphrases, `8` unanswerable), the current `sim >= 0.60 AND fts hit` gate scored `Answer/Refuse F1 = 0.8182`, `Recall@3 = 0.7500`, `Neg. Rejection = 0.8750` (vs. `F1 = 0.8571`, `Recall@3 = 0.7500`, `Neg. Rejection = 1.0000` for `sim >= 0.70 OR (sim >= 0.60 AND fts hit)`). Requiring an FTS hit blocks out-of-scope false positives but drops `Recall@3` on zero-overlap synonym/paraphrase queries (`0.7500` held-out, `0.7778` adversarial).
+- **Claim Verifier Trade-Off:** `LexicalNLIClaimVerifier` measured `Precision = 1.0000`, `Recall = 0.6667`, `F1 = 0.8000` on `cv01`–`cv12` (missing entity substitutions `cv02`, `cv05`). Tightening `LLMJudgeClaimVerifier` (`qwen/qwen3.8-27b`, [`docs/judge-raw.md`](docs/judge-raw.md)) raised `cv01`–`cv12` to `Precision = 1.0000`, `Recall = 1.0000`, `F1 = 1.0000` at `+600–1100 ms` Groq latency.
 - **In-Process Load Benchmarks:** Numbers in [`LOAD_TEST.md`](LOAD_TEST.md) were measured in-process via `httpx.ASGITransport` + SQLite `QueuePool` (`pool_size=2, max_overflow=2`) rather than against live PostgreSQL + Groq SSE via `k6`.
 
 ## One-Command Local Setup
