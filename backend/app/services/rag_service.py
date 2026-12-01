@@ -198,7 +198,10 @@ def _hybrid_search_impl(
     start: float,
 ) -> List[Dict[str, Any]]:
     provider = get_embedding_provider()
-    effective_min_sim = settings.RAG_MIN_VECTOR_SIMILARITY if min_similarity is None else min_similarity
+    default_min_sim = (
+        settings.RAG_MIN_SEMANTIC_SIMILARITY if provider.is_semantic else settings.RAG_MIN_VECTOR_SIMILARITY
+    )
+    effective_min_sim = default_min_sim if min_similarity is None else min_similarity
 
     q_vec = provider.embed_text(query)
     distance_expr = NoteEmbedding.embedding.cosine_distance(q_vec)
@@ -298,6 +301,10 @@ def _hybrid_search_impl(
                 "lexical_score": round(float(norm_fts), 4),
             }
         )
+
+    if settings.RAG_REQUIRE_FTS_FOR_ANSWER and not any(c["lexical_score"] > 0.0 for c in candidates):
+        metrics.observe_ms("rag.retrieval", (time.perf_counter() - start) * 1000)
+        return []
 
     candidates.sort(key=lambda x: x["score"], reverse=True)
     reranker = get_reranker()

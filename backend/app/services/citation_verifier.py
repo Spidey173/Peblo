@@ -200,8 +200,14 @@ class LLMJudgeClaimVerifier(LexicalNLIClaimVerifier):
             data = res.get("data", res) if isinstance(res, dict) else {}
             flagged = set(data.get("unsupported", []) or [])
             if flagged:
+
+                def _norm(s: str) -> str:
+                    return re.sub(r"\s+", " ", _CHUNK_CITE_RE.sub("", s)).strip().rstrip(".").lower()
+
+                norm_flagged = {_norm(f) for f in flagged if isinstance(f, str) and f.strip()}
                 for c in heuristic_report["claims"]:
-                    if c["text"] in flagged and c["supported"]:
+                    c_norm = _norm(c["text"])
+                    if (c["text"] in flagged or (c_norm and c_norm in norm_flagged)) and c["supported"]:
                         c["supported"] = False
                         c["reason"] = "Flagged as unsupported by LLM judge"
                         heuristic_report["unsupported_claims"].append(c["text"])

@@ -38,15 +38,23 @@ flowchart TD
 
 ## RAG Evaluation Results
 
-Measured reproducibly via `backend/evals/evaluate_rag.py` (`k=3`, `RRF k=60`, `EMBEDDING_PROVIDER=test_deterministic` offline mode; see [`docs/eval-results.md`](docs/eval-results.md) for full details):
+Measured reproducibly via `backend/evals/evaluate_rag.py` (`k=3`, `RRF k=60`, `RAG_REQUIRE_FTS_FOR_ANSWER=true`; see [`docs/eval-results.md`](docs/eval-results.md) for full details and metric definitions):
 
-| Dataset | Mode | Recall@1 | Recall@3 | MRR | Citation Precision | Neg. Rejection |
+| Dataset | Provider / Mode | Recall@1 | Recall@3 | MRR | Citation Precision | Neg. Rejection |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Standard (`rag_eval_dataset.json`) | `hybrid_rrf` | 1.0000 | 1.0000 | 1.0000 | 0.9524 | 1.0000 |
-| Adversarial (`rag_adversarial_dataset.json`) | `hybrid_linear` (Before) | 0.6111 | 0.6111 | 0.6667 | 0.5741 | 0.6667 |
-| Adversarial (`rag_adversarial_dataset.json`) | `hybrid_rrf` (After) | 0.5000 | 0.6111 | 0.6111 | 0.5741 | 0.6667 |
-| Adversarial (`rag_adversarial_dataset.json`) | `hybrid_rrf_rerank` (After) | 0.6111 | 0.6111 | 0.6667 | 0.5741 | 0.6667 |
-| Golden Gate (`rag_golden_set.json`) | `hybrid_rrf` | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| Standard (`rag_eval_dataset.json`) | `test_deterministic` / `hybrid_rrf` | 1.0000 | 1.0000 | 1.0000 | 0.9524 | 1.0000 |
+| Adversarial (`rag_adversarial_dataset.json`) | `fastembed` / `24c963c hybrid` | 0.7222 | 1.0000 | 0.8704 | 0.6667 | 0.0000 |
+| Adversarial (`rag_adversarial_dataset.json`) | `fastembed` / `hybrid_rrf` | 0.7222 | 0.7778 | 0.7778 | 0.5556 | 0.6667 |
+| Adversarial (`rag_adversarial_dataset.json`) | `fastembed` / `hybrid_rrf_rerank` | 0.7222 | 0.7778 | 0.7778 | 0.5926 | 0.6667 |
+| Golden Gate (`rag_golden_set.json`, 48 cases) | `test_deterministic` / `hybrid_rrf` | 0.9107 | 0.9821 | 0.9821 | 0.8274 | 1.0000 |
+| Golden Gate (`rag_golden_set.json`, 48 cases) | `fastembed` / `hybrid_rrf` | 0.8929 | 0.9821 | 0.9643 | 0.5060 | 1.0000 |
+
+## Known Limitations
+
+- **Offline Retrieval Harness:** `evaluate_rag.py` benchmarks in-memory Python BM25 + cosine similarity rather than live PostgreSQL `pgvector` HNSW + `tsvector` GIN queries at scale.
+- **FTS Gate vs. Pure-Synonym Recall:** Enabling `RAG_REQUIRE_FTS_FOR_ANSWER=true` with `RAG_MIN_SEMANTIC_SIMILARITY=0.60` raises `fastembed` `Negative Rejection Rate` from `0.0000` to `1.0000` on `rag_golden_set.json`, at the cost of rejecting zero-overlap synonym queries (`Recall@3` drops from `1.0000` to `0.7778` on `rag_adversarial_dataset.json`).
+- **Claim Verifier Recall:** Both `LexicalNLIClaimVerifier` and `LLMJudgeClaimVerifier` (`qwen/qwen3.8-27b`) measured `Precision=1.0000`, `Recall=0.6667`, `F1=0.8000` on `cv01`–`cv12`, missing entity/mechanism substitutions that share high prefix overlap (`cv02`, `cv05`).
+- **In-Process Load Benchmarks:** Numbers in [`LOAD_TEST.md`](LOAD_TEST.md) were measured in-process via `httpx.ASGITransport` + SQLite `QueuePool` (`pool_size=2, max_overflow=2`) rather than against live PostgreSQL + Groq SSE via `k6`.
 
 ## One-Command Local Setup
 

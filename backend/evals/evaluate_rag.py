@@ -38,14 +38,21 @@ def run_evaluation(
     dataset_path: Path,
     k: int = 3,
     alpha: float = 0.65,
-    min_similarity: float = 0.25,
+    min_similarity: float | None = None,
     mode: str = "hybrid",  # hybrid | vector | bm25
     fusion: str = "rrf",  # rrf | linear
     rerank: bool = False,
+    require_fts: bool | None = None,
 ) -> Dict[str, Any]:
     raw = json.loads(dataset_path.read_text(encoding="utf-8"))
     provider = get_embedding_provider()
     reranker = CrossEncoderReranker() if rerank else None
+    if min_similarity is None:
+        min_similarity = (
+            settings.RAG_MIN_SEMANTIC_SIMILARITY if provider.is_semantic else settings.RAG_MIN_VECTOR_SIMILARITY
+        )
+    if require_fts is None:
+        require_fts = settings.RAG_REQUIRE_FTS_FOR_ANSWER
 
     index_start = time.perf_counter()
     corpus_chunks: List[Dict[str, Any]] = []
@@ -140,8 +147,12 @@ def run_evaluation(
                     "score": round(final, 6),
                     "vector_similarity": round(v_sim, 4),
                     "lexical_score": round(norm_b, 4),
+                    "has_fts_match": b_raw > 0.0,
                 }
             )
+
+        if require_fts and mode == "hybrid" and not any(item["has_fts_match"] for item in scored):
+            scored = []
 
         scored.sort(key=lambda x: x["score"], reverse=True)
         if reranker is not None and scored:
@@ -285,6 +296,7 @@ def main() -> None:
     parser.add_argument("--fusion", choices=["rrf", "linear"], default="rrf")
     parser.add_argument("--rerank", action="store_true", help="Enable second-stage cross-encoder reranking")
     parser.add_argument("--min-sim", type=float, default=None)
+    parser.add_argument("--no-require-fts", action="store_true", help="Allow answering without an FTS/lexical match")
     parser.add_argument("--compare", action="store_true", help="Run vector, bm25, linear, RRF, and RRF+rerank")
     parser.add_argument("--golden-gate", action="store_true", help="Fail with exit code 1 if metrics regress")
     parser.add_argument("--min-recall", type=float, default=0.90)
@@ -292,10 +304,11 @@ def main() -> None:
     parser.add_argument("--min-faithfulness", type=float, default=0.60)
     parser.add_argument("--min-context-precision", type=float, default=0.60)
     parser.add_argument("--min-verifier-f1", type=float, default=0.75)
+    parser.add_argument("--min-negative-rejection", type=float, default=0.0)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
-    min_sim = settings.RAG_MIN_VECTOR_SIMILARITY if args.min_sim is None else args.min_sim
+    require_fts = False if args.no_require_fts else None
 
     if args.compare:
         comparison = {}
@@ -311,14 +324,16 @@ def main() -> None:
                 args.dataset,
                 k=args.k,
                 alpha=settings.RAG_HYBRID_ALPHA,
-                min_similarity=min_sim,
+                min_similarity=args.min_sim,
                 mode=m,
                 fusion=f,
                 rerank=r,
+                require_fts=require_fts,
             )
             comparison[label] = {
                 "provider": rep["provider"],
                 "is_semantic": rep["is_semantic"],
+                "min_similarity": rep["min_similarity"],
                 "avg_embed_latency_ms": rep["avg_embed_latency_ms"],
                 "avg_retrieval_latency_ms": rep["avg_retrieval_latency_ms"],
                 "metrics": rep["metrics"],
@@ -329,10 +344,11 @@ def main() -> None:
             dataset_path=args.dataset,
             k=args.k,
             alpha=settings.RAG_HYBRID_ALPHA,
-            min_similarity=min_sim,
+            min_similarity=args.min_sim,
             mode=args.mode,
             fusion=args.fusion,
             rerank=args.rerank,
+            require_fts=require_fts,
         )
         rendered = json.dumps(report, indent=2)
         if args.golden_gate:
@@ -348,6 +364,10 @@ def main() -> None:
                 failures.append(f"context_precision={m['context_precision']} < {args.min_context_precision}")
             if "verifier_f1" in m and m["verifier_f1"] < args.min_verifier_f1:
                 failures.append(f"verifier_f1={m['verifier_f1']} < {args.min_verifier_f1}")
+            if m["negative_rejection_rate"] < args.min_negative_rejection:
+                failures.append(
+                    f"negative_rejection_rate={m['negative_rejection_rate']} < {args.min_negative_rejection}"
+                )
             if failures:
                 print(rendered)
                 print(f"GOLDEN GATE FAILED: {', '.join(failures)}", file=sys.stderr)

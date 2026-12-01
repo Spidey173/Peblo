@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     EMBEDDING_API_KEY: str = ""
     EMBEDDING_TIMEOUT_SECONDS: float = 15.0
     RAG_MIN_VECTOR_SIMILARITY: float = 0.25
+    RAG_MIN_SEMANTIC_SIMILARITY: float = 0.60
+    RAG_REQUIRE_FTS_FOR_ANSWER: bool = True
     RAG_MAX_CONTEXT_CHARS: int = 6000
     RAG_HYBRID_ALPHA: float = 0.65
     RAG_RRF_K: int = 60
