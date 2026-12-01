@@ -1,7 +1,10 @@
 import os
+from typing import Any, Dict
+
 from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from sqlalchemy.pool import NullPool
+
 from app.core.config import settings
 
 
@@ -26,7 +29,7 @@ is_serverless = bool(
     os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("DB_POOL_MODE") == "null"
 )
 
-engine_kwargs = {"pool_pre_ping": True}
+engine_kwargs: Dict[str, Any] = {"pool_pre_ping": True}
 if is_serverless:
     engine_kwargs["poolclass"] = NullPool
 else:
@@ -37,7 +40,9 @@ engine = create_engine(db_url, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    pass
 
 
 def get_db():

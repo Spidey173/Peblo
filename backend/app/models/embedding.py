@@ -1,9 +1,17 @@
-from sqlalchemy import Column, String, Text, Integer, DateTime, ForeignKey, Index, UniqueConstraint
-from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
-from pgvector.sqlalchemy import Vector
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Optional
 import uuid
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
+
 from app.db.database import Base
+
+if TYPE_CHECKING:
+    from app.models.note import Note
+    from app.models.user import User
 
 EMBEDDING_DIMENSIONS = 384
 
@@ -11,20 +19,20 @@ EMBEDDING_DIMENSIONS = 384
 class NoteEmbedding(Base):
     __tablename__ = "note_embeddings"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    note_id = Column(String, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    chunk_index = Column(Integer, nullable=False, default=0)
-    chunk_text = Column(Text, nullable=False)
-    heading_path = Column(String, nullable=True)
-    embedding_model = Column(String, nullable=False, default="BAAI/bge-small-en-v1.5")
-    embedding_dim = Column(Integer, nullable=False, default=EMBEDDING_DIMENSIONS)
-    note_version = Column(Integer, nullable=False, default=1)
-    embedding = Column(Vector(EMBEDDING_DIMENSIONS), nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    note_id: Mapped[str] = mapped_column(String, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    chunk_text: Mapped[str] = mapped_column(Text, nullable=False)
+    heading_path: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    embedding_model: Mapped[str] = mapped_column(String, nullable=False, default="BAAI/bge-small-en-v1.5")
+    embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False, default=EMBEDDING_DIMENSIONS)
+    note_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=False)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    note = relationship("Note", back_populates="embeddings")
-    user = relationship("User")
+    note: Mapped["Note"] = relationship("Note", back_populates="embeddings")
+    user: Mapped["User"] = relationship("User")
 
     __table_args__ = (
         UniqueConstraint("note_id", "chunk_index", name="uq_note_embeddings_note_chunk"),

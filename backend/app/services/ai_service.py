@@ -3,8 +3,9 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Protocol
 
 import httpx
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -90,8 +91,22 @@ def _groq_model_candidates(model_name: str) -> List[str]:
     return models
 
 
+class NoteLike(Protocol):
+    @property
+    def title(self) -> Optional[str]: ...
+
+    @property
+    def content(self) -> Optional[str]: ...
+
+
+@dataclass(frozen=True)
+class _DetachedNoteText:
+    title: Optional[str]
+    content: Optional[str]
+
+
 def _build_note_messages(
-    note: Note,
+    note: NoteLike,
     system_prompt: str,
     mode: str = "insights",
     custom_prompt: Optional[str] = None,
@@ -308,7 +323,6 @@ async def generate_ai_insights_detached(
     via SessionLocal so NO database connection is ever held open during upstream LLM HTTP I/O.
     """
     import asyncio
-    from types import SimpleNamespace
     from app.db.database import SessionLocal
 
     content_hash = _content_hash(note_content + note_title, mode)
@@ -346,7 +360,7 @@ async def generate_ai_insights_detached(
         "custom": SYSTEM_PROMPT_CUSTOM,
     }
     system_prompt = prompt_map.get(mode, SYSTEM_PROMPT_INSIGHTS)
-    fake_note = SimpleNamespace(title=note_title, content=note_content)
+    fake_note = _DetachedNoteText(title=note_title, content=note_content)
     messages = _build_note_messages(fake_note, system_prompt, mode=mode, custom_prompt=custom_prompt)
 
     model_name = settings.GROQ_MODEL or "qwen/qwen3.8-27b"
@@ -501,7 +515,7 @@ async def stream_groq_inference(
 
 
 async def stream_ai_synthesis(
-    note: Note,
+    note: NoteLike,
     mode: str = "insights",
     custom_prompt: Optional[str] = None,
     is_disconnected: Optional[Callable[[], Awaitable[bool]]] = None,

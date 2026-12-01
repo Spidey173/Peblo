@@ -21,11 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 def _validate_startup_config() -> None:
-    if settings.ENV.lower() == "production":
-        if not settings.SECRET_KEY or len(settings.SECRET_KEY) < 32 or "change-in-production" in settings.SECRET_KEY:
-            raise RuntimeError("Production deployment requires a strong SECRET_KEY (>= 32 characters).")
-        if settings.EMBEDDING_PROVIDER == "test_deterministic":
-            raise RuntimeError("EMBEDDING_PROVIDER='test_deterministic' is forbidden in production.")
+    settings.validate_production_settings()
 
 
 @asynccontextmanager

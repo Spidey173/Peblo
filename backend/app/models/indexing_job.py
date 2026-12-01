@@ -1,9 +1,16 @@
+from datetime import datetime
+from typing import TYPE_CHECKING, Optional
 import uuid
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text
-from sqlalchemy.orm import relationship
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from app.db.database import Base
+
+if TYPE_CHECKING:
+    from app.models.note import Note
+    from app.models.user import User
 
 
 class IndexingJob(Base):
@@ -11,27 +18,29 @@ class IndexingJob(Base):
 
     __tablename__ = "indexing_jobs"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    note_id = Column(String, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    target_version = Column(Integer, nullable=False)
-    embedding_model = Column(String, nullable=False)
-    status = Column(String, nullable=False, default="pending", index=True)
-    attempts = Column(Integer, nullable=False, default=0)
-    max_attempts = Column(Integer, nullable=False, default=5)
-    next_run_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    locked_until = Column(DateTime(timezone=True), nullable=True)
-    worker_id = Column(String, nullable=True)
-    lease_token = Column(String, nullable=True)
-    lease_generation = Column(Integer, nullable=False, default=0)
-    last_error = Column(Text, nullable=True)
-    started_at = Column(DateTime(timezone=True), nullable=True)
-    completed_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    note_id: Mapped[str] = mapped_column(String, ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    worker_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    lease_token: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    lease_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
-    note = relationship("Note", back_populates="indexing_jobs")
-    user = relationship("User")
+    note: Mapped["Note"] = relationship("Note", back_populates="indexing_jobs")
+    user: Mapped["User"] = relationship("User")
 
     __table_args__ = (
         Index("ix_indexing_jobs_status_next_run", "status", "next_run_at"),

@@ -51,5 +51,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    def validate_production_settings(self) -> None:
+        if self.ENV.lower() == "production":
+            if not self.SECRET_KEY or len(self.SECRET_KEY) < 32 or "change-in-production" in self.SECRET_KEY:
+                raise RuntimeError("Production deployment requires a strong SECRET_KEY (>= 32 characters).")
+            if self.EMBEDDING_PROVIDER == "test_deterministic":
+                raise RuntimeError("EMBEDDING_PROVIDER='test_deterministic' is forbidden in production.")
+
 
 settings = Settings()
