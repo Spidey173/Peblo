@@ -5,6 +5,7 @@ Revises: 0003_leases_and_safety
 Create Date: 2026-12-01
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op

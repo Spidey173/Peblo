@@ -5,6 +5,7 @@ Revises: 0002_production_upgrade
 Create Date: 2026-12-01
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op

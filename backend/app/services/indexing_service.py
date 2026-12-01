@@ -323,7 +323,9 @@ def execute_indexing_job(
             metrics.inc("indexing.jobs_failed")
             logger.error(
                 "Indexing job permanently failed",
-                extra={"structured": {"job_id": fresh_job.id, "note_id": fresh_job.note_id, "attempts": fresh_job.attempts}},
+                extra={
+                    "structured": {"job_id": fresh_job.id, "note_id": fresh_job.note_id, "attempts": fresh_job.attempts}
+                },
             )
             db.commit()
             return "failed"
@@ -365,17 +367,9 @@ def process_pending_jobs_once(
 
 
 def get_queue_depth(db: Session) -> Dict[str, Any]:
-    rows = (
-        db.query(IndexingJob.status, func.count(IndexingJob.id))
-        .group_by(IndexingJob.status)
-        .all()
-    )
+    rows = db.query(IndexingJob.status, func.count(IndexingJob.id)).group_by(IndexingJob.status).all()
     counts = {status_name: int(count) for status_name, count in rows}
-    oldest_pending = (
-        db.query(func.min(IndexingJob.created_at))
-        .filter(IndexingJob.status == "pending")
-        .scalar()
-    )
+    oldest_pending = db.query(func.min(IndexingJob.created_at)).filter(IndexingJob.status == "pending").scalar()
     oldest_age_seconds: Optional[float] = None
     if oldest_pending is not None:
         if oldest_pending.tzinfo is None:
@@ -393,11 +387,7 @@ def get_queue_depth(db: Session) -> Dict[str, Any]:
 
 
 def enqueue_reindex_for_user(db: Session, user_id: str) -> int:
-    notes = (
-        db.query(Note)
-        .filter(Note.user_id == user_id, Note.is_archived == False)
-        .all()
-    )
+    notes = db.query(Note).filter(Note.user_id == user_id, Note.is_archived == False).all()
     for note in notes:
         enqueue_indexing_job(db, note_id=note.id, user_id=user_id, target_version=note.version)
     db.commit()
@@ -409,6 +399,7 @@ async def run_indexing_worker_loop(stop_event: asyncio.Event) -> None:
     logger.info("Background indexing worker started", extra={"structured": {"worker_id": wid}})
     while not stop_event.is_set():
         try:
+
             def _tick() -> int:
                 db = SessionLocal()
                 try:

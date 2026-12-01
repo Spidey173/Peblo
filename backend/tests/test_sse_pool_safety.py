@@ -9,6 +9,7 @@ checkout/checkin event listeners to prove:
    and normal DB queries continue to succeed concurrently while streams are active.
 4. Early client disconnect cancels upstream streaming promptly.
 """
+
 import asyncio
 import os
 import sys
@@ -173,7 +174,9 @@ async def test_sse_releases_db_connections_before_streaming_and_survives_pool_pr
         # Phase A: Single isolated stream deterministically proves 0 checked-out DB connections during streaming
         solo_resp = await client.post("/api/ai/stream", headers=headers)
         assert solo_resp.status_code == 200
-        assert active_during_stream_samples == [0], f"Expected 0 active connections during stream, got {active_during_stream_samples}"
+        assert active_during_stream_samples == [0], (
+            f"Expected 0 active connections during stream, got {active_during_stream_samples}"
+        )
 
         # Phase B: Fire 4 concurrent slow SSE streams (2x pool_size=2) + 4 normal DB requests simultaneously
         stream_tasks = [client.post("/api/ai/stream", headers=headers) for _ in range(4)]

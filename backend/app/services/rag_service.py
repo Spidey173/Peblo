@@ -83,9 +83,7 @@ def index_note_chunks(
     from app.models.indexing_job import IndexingJob
 
     if expected_version is not None and note.version > expected_version:
-        raise StaleNoteVersionError(
-            f"Note {note.id} is already at v{note.version} (job expected v{expected_version})"
-        )
+        raise StaleNoteVersionError(f"Note {note.id} is already at v{note.version} (job expected v{expected_version})")
 
     def _check_lease_locked() -> None:
         if job_id is None:

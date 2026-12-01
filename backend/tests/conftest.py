@@ -83,8 +83,10 @@ def db_session():
 @pytest.fixture
 def run_indexing_worker(db_session):
     """Helper fixture to drain durable outbox indexing jobs inside a test."""
+
     def _run(max_jobs: int = 20):
         return process_pending_jobs_once(db_session, max_jobs=max_jobs)
+
     return _run
 
 

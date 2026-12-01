@@ -1,5 +1,3 @@
-
-
 def test_create_note_default(client, user_a_headers):
     resp = client.post("/api/notes", json={"title": "First Note", "content": "Sample content"}, headers=user_a_headers)
     assert resp.status_code == 201
@@ -96,7 +94,9 @@ def test_archive_and_restore_note(client, user_a_headers):
 
 def test_note_pinning_order(client, user_a_headers):
     client.post("/api/notes", json={"title": "Regular Note 1"}, headers=user_a_headers)
-    pinned_resp = client.post("/api/notes", json={"title": "Pinned VIP Note", "is_pinned": True}, headers=user_a_headers)
+    pinned_resp = client.post(
+        "/api/notes", json={"title": "Pinned VIP Note", "is_pinned": True}, headers=user_a_headers
+    )
     client.post("/api/notes", json={"title": "Regular Note 2"}, headers=user_a_headers)
 
     list_resp = client.get("/api/notes", headers=user_a_headers)
@@ -109,7 +109,9 @@ def test_note_pinning_order(client, user_a_headers):
 
 
 def test_toggle_public_share_and_access(client, user_a_headers):
-    create_resp = client.post("/api/notes", json={"title": "Public Guide", "content": "Welcome world"}, headers=user_a_headers)
+    create_resp = client.post(
+        "/api/notes", json={"title": "Public Guide", "content": "Welcome world"}, headers=user_a_headers
+    )
     note_id = create_resp.json()["id"]
 
     # Toggle share
@@ -146,4 +148,3 @@ def test_tag_cascade_and_assignment(client, user_a_headers):
     get_note = client.get(f"/api/notes/{note_resp.json()['id']}", headers=user_a_headers)
     assert get_note.status_code == 200
     assert len(get_note.json()["tags"]) == 0
-

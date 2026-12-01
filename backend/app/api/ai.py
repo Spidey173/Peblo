@@ -81,11 +81,7 @@ async def generate_insights(
     rate_limiter.check(client_identifier(request, f"ai:{current_user.id}"), settings.AI_RATE_LIMIT_PER_MINUTE)
 
     def _load_note(db: Session) -> Optional[NoteSnapshot]:
-        note = (
-            db.query(Note)
-            .filter(Note.id == payload.note_id, Note.user_id == current_user.id)
-            .first()
-        )
+        note = db.query(Note).filter(Note.id == payload.note_id, Note.user_id == current_user.id).first()
         if not note:
             return None
         return NoteSnapshot(id=note.id, title=note.title or "", content=note.content or "")
@@ -159,11 +155,7 @@ async def stream_synthesis(
     rate_limiter.check(client_identifier(request, f"ai:{current_user.id}"), settings.AI_RATE_LIMIT_PER_MINUTE)
 
     def _load_note(db: Session) -> Optional[NoteSnapshot]:
-        note = (
-            db.query(Note)
-            .filter(Note.id == payload.note_id, Note.user_id == current_user.id)
-            .first()
-        )
+        note = db.query(Note).filter(Note.id == payload.note_id, Note.user_id == current_user.id).first()
         if not note:
             return None
         return NoteSnapshot(id=note.id, title=note.title or "", content=note.content or "")
@@ -269,20 +261,14 @@ def get_vault_status(
         )
         .count()
     )
-    notes_count = (
-        db.query(Note)
-        .filter(Note.user_id == current_user.id, Note.is_archived == False)
-        .count()
-    )
+    notes_count = db.query(Note).filter(Note.user_id == current_user.id, Note.is_archived == False).count()
     pending_jobs = (
         db.query(IndexingJob)
         .filter(IndexingJob.user_id == current_user.id, IndexingJob.status.in_(["pending", "processing"]))
         .count()
     )
     failed_jobs = (
-        db.query(IndexingJob)
-        .filter(IndexingJob.user_id == current_user.id, IndexingJob.status == "failed")
-        .count()
+        db.query(IndexingJob).filter(IndexingJob.user_id == current_user.id, IndexingJob.status == "failed").count()
     )
     return VaultStatusResponse(
         indexed_chunks=chunks_count,

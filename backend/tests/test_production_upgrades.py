@@ -126,11 +126,7 @@ def test_durable_outbox_indexing_retry_and_no_corruption_on_provider_failure(
     assert surviving_rows[0].chunk_text == initial_chunk_text
 
     # Exhaust remaining attempts -> transitions to 'failed'
-    job = (
-        db_session.query(IndexingJob)
-        .filter(IndexingJob.note_id == note_id, IndexingJob.target_version == 2)
-        .first()
-    )
+    job = db_session.query(IndexingJob).filter(IndexingJob.note_id == note_id, IndexingJob.target_version == 2).first()
     assert job is not None
     job.attempts = job.max_attempts
     job.status = "processing"
@@ -164,9 +160,7 @@ def test_stale_indexing_job_cannot_overwrite_newer_note_version(
     assert updated.status_code == 200
 
     v1_job = (
-        db_session.query(IndexingJob)
-        .filter(IndexingJob.note_id == note_id, IndexingJob.target_version == 1)
-        .first()
+        db_session.query(IndexingJob).filter(IndexingJob.note_id == note_id, IndexingJob.target_version == 1).first()
     )
     assert v1_job is not None
     assert v1_job.status == "superseded"
@@ -186,9 +180,7 @@ def test_stale_indexing_job_cannot_overwrite_newer_note_version(
     assert "Version 2 authoritative body" in rows[0].chunk_text
 
 
-def test_model_mismatch_filtering_and_vault_status(
-    client, user_a_headers, db_session, run_indexing_worker
-):
+def test_model_mismatch_filtering_and_vault_status(client, user_a_headers, db_session, run_indexing_worker):
     """Verify retrieval never mixes chunks from a different embedding_model and reports stale chunks."""
     created = client.post(
         "/api/notes",
@@ -216,9 +208,7 @@ def test_model_mismatch_filtering_and_vault_status(
     assert reindex_resp.json()["enqueued_notes"] == 1
 
 
-def test_cross_user_isolation_on_indexing_and_ai_endpoints(
-    client, user_a_headers, user_b_headers
-):
+def test_cross_user_isolation_on_indexing_and_ai_endpoints(client, user_a_headers, user_b_headers):
     created = client.post(
         "/api/notes",
         json={"title": "User A Secret", "content": "Confidential roadmap details exceeding twenty characters."},
@@ -250,6 +240,7 @@ def test_notes_pagination_headers(client, user_a_headers):
 @pytest.mark.asyncio
 async def test_sse_stream_cancels_on_client_disconnect():
     """Verify stream_groq_inference stops immediately when is_disconnected returns True."""
+
     async def already_disconnected() -> bool:
         return True
 

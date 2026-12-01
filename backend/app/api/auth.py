@@ -23,8 +23,14 @@ from app.schemas.user import RefreshTokenRequest, TokenResponse, UserCreate, Use
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 AVATAR_COLORS = [
-    "#6366f1", "#8b5cf6", "#ec4899", "#f59e0b",
-    "#10b981", "#3b82f6", "#ef4444", "#14b8a6",
+    "#6366f1",
+    "#8b5cf6",
+    "#ec4899",
+    "#f59e0b",
+    "#10b981",
+    "#3b82f6",
+    "#ef4444",
+    "#14b8a6",
 ]
 
 
@@ -93,12 +99,7 @@ def refresh_tokens(payload: RefreshTokenRequest, request: Request, db: Session =
     now = datetime.now(timezone.utc)
     token_hash = hash_refresh_token(payload.refresh_token)
 
-    stored = (
-        db.query(RefreshToken)
-        .filter(RefreshToken.token_hash == token_hash)
-        .with_for_update()
-        .first()
-    )
+    stored = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).with_for_update().first()
     if not stored:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 

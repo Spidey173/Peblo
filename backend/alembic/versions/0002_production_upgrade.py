@@ -5,6 +5,7 @@ Revises: 0001_initial
 Create Date: 2026-12-01
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -115,7 +116,9 @@ def upgrade() -> None:
     op.create_index("ix_indexing_jobs_user_id", "indexing_jobs", ["user_id"], unique=False)
     op.create_index("ix_indexing_jobs_status", "indexing_jobs", ["status"], unique=False)
     op.create_index("ix_indexing_jobs_status_next_run", "indexing_jobs", ["status", "next_run_at"], unique=False)
-    op.create_index("ix_indexing_jobs_user_note_status", "indexing_jobs", ["user_id", "note_id", "status"], unique=False)
+    op.create_index(
+        "ix_indexing_jobs_user_note_status", "indexing_jobs", ["user_id", "note_id", "status"], unique=False
+    )
 
     # 4. Create rotating refresh_tokens table
     op.create_table(

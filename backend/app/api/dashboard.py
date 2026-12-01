@@ -27,17 +27,16 @@ def get_dashboard_stats(
     public_notes = db.query(Note).filter(Note.user_id == uid, Note.is_public == True).count()
     total_tags = db.query(Tag).filter(Tag.user_id == uid).count()
 
-    ai_count = (
-        db.query(AIGeneration)
-        .join(Note, Note.id == AIGeneration.note_id)
-        .filter(Note.user_id == uid)
+    ai_count = db.query(AIGeneration).join(Note, Note.id == AIGeneration.note_id).filter(Note.user_id == uid).count()
+
+    notes_this_week = (
+        db.query(Note)
+        .filter(
+            Note.user_id == uid,
+            Note.created_at >= week_ago,
+        )
         .count()
     )
-
-    notes_this_week = db.query(Note).filter(
-        Note.user_id == uid,
-        Note.created_at >= week_ago,
-    ).count()
 
     # Top tags by note count
     top_tags_raw = (
@@ -71,13 +70,11 @@ def get_dashboard_stats(
     # Single-query 7-day activity aggregation
     seven_days_ago = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
     recent_activity_notes = (
-        db.query(Note.updated_at)
-        .filter(Note.user_id == uid, Note.updated_at >= seven_days_ago)
-        .all()
+        db.query(Note.updated_at).filter(Note.user_id == uid, Note.updated_at >= seven_days_ago).all()
     )
 
     # Bucket into day counts
-    day_counts = { (now - timedelta(days=i)).strftime("%Y-%m-%d"): 0 for i in range(6, -1, -1) }
+    day_counts = {(now - timedelta(days=i)).strftime("%Y-%m-%d"): 0 for i in range(6, -1, -1)}
     for (updated_dt,) in recent_activity_notes:
         if updated_dt:
             key = updated_dt.strftime("%Y-%m-%d")

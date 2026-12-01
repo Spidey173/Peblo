@@ -80,9 +80,7 @@ def test_in_flight_note_edit_during_embedding_cannot_be_overwritten(client, user
     def embed_while_note_updates(texts):
         vectors = real_embed(texts)
         # Simulate another request bumping the note to v2 mid-embedding
-        db_session.query(Note).filter(Note.id == note_id).update(
-            {"content": "Version 2 newer content", "version": 2}
-        )
+        db_session.query(Note).filter(Note.id == note_id).update({"content": "Version 2 newer content", "version": 2})
         db_session.flush()
         return vectors
 

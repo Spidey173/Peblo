@@ -17,7 +17,9 @@ def test_ai_nonexistent_note_returns_404(client, user_a_headers):
 
 def test_ai_stream_endpoint_returns_sse_stream(client, user_a_headers):
     content = "This is a detailed note about building resilient cloud software systems with automated testing and continuous integration."
-    create_resp = client.post("/api/notes", json={"title": "Architecture Note", "content": content}, headers=user_a_headers)
+    create_resp = client.post(
+        "/api/notes", json={"title": "Architecture Note", "content": content}, headers=user_a_headers
+    )
     note_id = create_resp.json()["id"]
 
     resp = client.post("/api/ai/stream", json={"note_id": note_id, "mode": "insights"}, headers=user_a_headers)
@@ -26,7 +28,12 @@ def test_ai_stream_endpoint_returns_sse_stream(client, user_a_headers):
 
 
 def test_text_chunking_and_overlap():
-    long_text = "\n\n".join([f"Paragraph {i}: Detailed notes on distributed systems architecture and consensus algorithms." for i in range(12)])
+    long_text = "\n\n".join(
+        [
+            f"Paragraph {i}: Detailed notes on distributed systems architecture and consensus algorithms."
+            for i in range(12)
+        ]
+    )
     chunks = chunk_markdown(long_text, chunk_size=200, overlap=30)
     assert len(chunks) > 1
     for c in chunks:
@@ -71,4 +78,3 @@ def test_vault_status_endpoint(client, user_a_headers):
     data = resp.json()
     assert "indexed_chunks" in data
     assert "total_notes" in data
-

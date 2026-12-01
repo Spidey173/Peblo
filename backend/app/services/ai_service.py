@@ -366,6 +366,7 @@ async def generate_ai_insights_detached(
     formatted_content = data.get("formatted_content", None)
 
     if mode == "insights":
+
         def _upsert_cache() -> None:
             db = SessionLocal()
             try:

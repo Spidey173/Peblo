@@ -76,4 +76,3 @@ def test_tag_duplicate_case_insensitive_and_delete_404(client, user_a_headers, u
     # Empty tag name rejected by schema validation
     bad_tag = client.post("/api/tags", json={"name": "   "}, headers=user_a_headers)
     assert bad_tag.status_code == 422
-

@@ -5,6 +5,7 @@ Revises:
 Create Date: 2026-11-26
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -150,4 +151,3 @@ def downgrade() -> None:
     op.drop_index("ix_users_username", table_name="users")
     op.drop_index("ix_users_email", table_name="users")
     op.drop_table("users")
-

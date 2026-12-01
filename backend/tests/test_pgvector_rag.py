@@ -13,14 +13,10 @@ from app.services.rag_service import hybrid_search
 
 def test_alembic_migration_and_pgvector_extension(db_session):
     """Verify pgvector extension, latest alembic_version, HNSW index, and new tables exist."""
-    ext = db_session.execute(
-        text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
-    ).scalar()
+    ext = db_session.execute(text("SELECT extname FROM pg_extension WHERE extname = 'vector'")).scalar()
     assert ext == "vector"
 
-    version = db_session.execute(
-        text("SELECT version_num FROM alembic_version")
-    ).scalar()
+    version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar()
     assert version == "0004_lease_fencing"
 
     idx = db_session.execute(
@@ -32,9 +28,7 @@ def test_alembic_migration_and_pgvector_extension(db_session):
     assert idx == "ix_note_embeddings_embedding_hnsw"
 
     for table_name in ("indexing_jobs", "refresh_tokens"):
-        exists = db_session.execute(
-            text("SELECT to_regclass(:tbl)"), {"tbl": f"public.{table_name}"}
-        ).scalar()
+        exists = db_session.execute(text("SELECT to_regclass(:tbl)"), {"tbl": f"public.{table_name}"}).scalar()
         assert exists == table_name
 
 

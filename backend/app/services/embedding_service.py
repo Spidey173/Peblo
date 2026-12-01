@@ -90,10 +90,7 @@ class FastEmbedProvider(EmbeddingProvider):
         try:
             model = self._get_model()
             raw_vectors = list(model.embed(texts))
-            validated = [
-                _normalize_and_validate(list(v), self.dimensions, self.model_name)
-                for v in raw_vectors
-            ]
+            validated = [_normalize_and_validate(list(v), self.dimensions, self.model_name) for v in raw_vectors]
             metrics.observe_ms("embedding.generate", (time.perf_counter() - start) * 1000)
             metrics.inc("embedding.requests")
             return validated
@@ -141,10 +138,7 @@ class OpenAICompatibleEmbeddingProvider(EmbeddingProvider):
                 resp.raise_for_status()
                 body = resp.json()
             data = sorted(body["data"], key=lambda item: item.get("index", 0))
-            vectors = [
-                _normalize_and_validate(item["embedding"], self.dimensions, self.model_name)
-                for item in data
-            ]
+            vectors = [_normalize_and_validate(item["embedding"], self.dimensions, self.model_name) for item in data]
             metrics.observe_ms("embedding.generate", (time.perf_counter() - start) * 1000)
             metrics.inc("embedding.requests")
             return vectors
@@ -237,9 +231,7 @@ def get_embedding_provider() -> EmbeddingProvider:
             )
         elif provider_name == "test_deterministic":
             if settings.ENV.lower() == "production":
-                raise EmbeddingProviderError(
-                    "test_deterministic embedding provider cannot be used in production."
-                )
+                raise EmbeddingProviderError("test_deterministic embedding provider cannot be used in production.")
             provider = DeterministicTestEmbeddingProvider(
                 model_name=settings.EMBEDDING_MODEL,
                 dimensions=settings.EMBEDDING_DIMENSIONS,

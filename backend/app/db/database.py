@@ -23,9 +23,7 @@ db_url = normalize_postgres_url(settings.DATABASE_URL)
 # Serverless-safe pooling: NullPool on Vercel/Lambda (paired with provider pooler e.g. Neon/Supabase),
 # small bounded pool with pre_ping for containerized/long-running servers.
 is_serverless = bool(
-    os.environ.get("VERCEL")
-    or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
-    or os.environ.get("DB_POOL_MODE") == "null"
+    os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("DB_POOL_MODE") == "null"
 )
 
 engine_kwargs = {"pool_pre_ping": True}

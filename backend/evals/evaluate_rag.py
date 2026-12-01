@@ -9,6 +9,7 @@ Usage:
     EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --mode hybrid
     EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --compare
 """
+
 import argparse
 import json
 import re
@@ -215,7 +216,9 @@ def main() -> None:
     if args.compare:
         comparison = {}
         for m in ("vector", "bm25", "hybrid"):
-            rep = run_evaluation(args.dataset, k=args.k, alpha=settings.RAG_HYBRID_ALPHA, min_similarity=min_sim, mode=m)
+            rep = run_evaluation(
+                args.dataset, k=args.k, alpha=settings.RAG_HYBRID_ALPHA, min_similarity=min_sim, mode=m
+            )
             comparison[m] = {
                 "provider": rep["provider"],
                 "is_semantic": rep["is_semantic"],

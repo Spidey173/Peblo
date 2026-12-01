@@ -27,6 +27,4 @@ class Note(Base):
     embeddings = relationship("NoteEmbedding", back_populates="note", cascade="all, delete-orphan")
     indexing_jobs = relationship("IndexingJob", back_populates="note", cascade="all, delete-orphan")
 
-    __table_args__ = (
-        Index("ix_notes_user_updated", "user_id", "updated_at"),
-    )
+    __table_args__ = (Index("ix_notes_user_updated", "user_id", "updated_at"),)

@@ -25,9 +25,7 @@ def create_tag(
     current_user: User = Depends(get_current_user),
 ):
     clean_name = payload.name.strip()
-    existing = db.query(Tag).filter(
-        Tag.name.ilike(clean_name), Tag.user_id == current_user.id
-    ).first()
+    existing = db.query(Tag).filter(Tag.name.ilike(clean_name), Tag.user_id == current_user.id).first()
     if existing:
         return existing
     tag = Tag(name=clean_name, color=payload.color, user_id=current_user.id)

@@ -20,7 +20,9 @@ target_metadata = Base.metadata
 
 def get_migration_url() -> str:
     """Prefer DIRECT_URL for migrations (e.g. Neon/Supabase direct connection), falling back to DATABASE_URL."""
-    raw_url = os.environ.get("DIRECT_URL") or settings.DIRECT_URL or os.environ.get("DATABASE_URL") or settings.DATABASE_URL
+    raw_url = (
+        os.environ.get("DIRECT_URL") or settings.DIRECT_URL or os.environ.get("DATABASE_URL") or settings.DATABASE_URL
+    )
     return normalize_postgres_url(raw_url)
 
 
@@ -61,4 +63,3 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
-

@@ -22,6 +22,4 @@ class RefreshToken(Base):
 
     user = relationship("User")
 
-    __table_args__ = (
-        Index("ix_refresh_tokens_user_family", "user_id", "family_id"),
-    )
+    __table_args__ = (Index("ix_refresh_tokens_user_family", "user_id", "family_id"),)
