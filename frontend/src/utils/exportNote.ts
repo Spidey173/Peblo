@@ -1,7 +1,7 @@
 /**
  * Download a note as a sanitized `.md` file in the browser.
  */
-export function exportNoteAsMarkdown(title, content = '') {
+export function exportNoteAsMarkdown(title: string, content = ''): void {
   const cleanTitle = (title || 'untitled').replace(/[/\\?%*:|"<>]/g, '-').trim()
   const blob = new Blob([`# ${title || 'Untitled'}\n\n${content}`], {
     type: 'text/markdown;charset=utf-8',
@@ -15,4 +15,3 @@ export function exportNoteAsMarkdown(title, content = '') {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 }
-

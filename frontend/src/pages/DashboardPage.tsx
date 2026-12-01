@@ -1,11 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { dashboardApi } from '@/services/api'
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell
-} from 'recharts'
-import {
-  FileText, Archive, Globe, Tag, Flame, TrendingUp, Zap, ShieldCheck, Cpu
-} from 'lucide-react'
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import { FileText, Archive, Globe, Tag, Flame, TrendingUp, Zap, ShieldCheck, Cpu } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 
 export default function DashboardPage() {
@@ -28,7 +24,6 @@ export default function DashboardPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      {/* Control Header */}
       <header className="sticky top-0 z-10 glass border-b border-obsidian-750 px-4 sm:px-6 py-4 [html:not(.dark)_&]:border-[#D8CECA]">
         <div className="flex items-center justify-between">
           <div>
@@ -50,7 +45,6 @@ export default function DashboardPage() {
       </header>
 
       <div className="px-4 sm:px-6 py-6 space-y-6 max-w-5xl">
-        {/* Metric Cards Matrix */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {statCards.map((card, index) => (
             <div
@@ -74,9 +68,7 @@ export default function DashboardPage() {
           ))}
         </div>
 
-        {/* Forge Velocity & Telemetry Card */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Activity Heat Chart */}
           <div className="card p-5 col-span-1 lg:col-span-2 border-obsidian-750">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -88,7 +80,7 @@ export default function DashboardPage() {
               <span className="text-[10px] font-mono text-ash-600">NOTES TEMPERED PER DAY</span>
             </div>
 
-            {(stats?.activity_by_day || []).every(d => d.count === 0) ? (
+            {(stats?.activity_by_day || []).every((d) => d.count === 0) ? (
               <div className="flex items-center justify-center h-[160px] border border-dashed border-obsidian-750 rounded">
                 <p className="text-xs font-mono text-ash-500">
                   No note updates in the last 7 days. Create or edit notes to see velocity.
@@ -97,12 +89,7 @@ export default function DashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height={160}>
                 <BarChart data={stats?.activity_by_day || []} barSize={24}>
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fill: '#8E7F75', fontSize: 10, fontFamily: 'monospace' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+                  <XAxis dataKey="date" tick={{ fill: '#8E7F75', fontSize: 10, fontFamily: 'monospace' }} axisLine={false} tickLine={false} />
                   <YAxis hide />
                   <Tooltip
                     contentStyle={{
@@ -117,10 +104,7 @@ export default function DashboardPage() {
                   />
                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                     {(stats?.activity_by_day || []).map((entry, index) => (
-                      <Cell
-                        key={`cell-${index}`}
-                        fill={entry.count > 0 ? '#FF3815' : '#191513'}
-                      />
+                      <Cell key={`cell-${index}`} fill={entry.count > 0 ? '#FF3815' : '#191513'} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -128,7 +112,6 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {/* Engine & Architecture Info */}
           <div className="card p-5 border-obsidian-750 flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2 mb-3">
@@ -138,26 +121,17 @@ export default function DashboardPage() {
                 </h2>
               </div>
               <p className="text-xs font-sans text-ash-400 leading-relaxed [html:not(.dark)_&]:text-[#52463F]">
-                Peblo utilizes Groq High-Velocity Inference to compress and synthesize unstructured thoughts into executive summaries, action directives, and clean Markdown structure.
+                Peblo combines pgvector HNSW + PostgreSQL FTS RRF retrieval with citation-verified synthesis and atomic OCC.
               </p>
             </div>
-
             <div className="pt-4 border-t border-obsidian-750 mt-4 space-y-2 font-mono text-[11px]">
               <div className="flex items-center justify-between text-ash-500">
                 <span>INFERENCE ENGINE:</span>
                 <span className="text-magma-blaze font-bold">GROQ CLOUD</span>
               </div>
               <div className="flex items-center justify-between text-ash-500">
-                <span>ACTIVE MODEL:</span>
-                <span className="text-ash-200 font-bold">QWEN 3.8 / LLAMA 3</span>
-              </div>
-              <div className="flex items-center justify-between text-ash-500">
-                <span>DATA INTEGRITY:</span>
-                <span className="text-ash-300">CASCADE ON-DELETE</span>
-              </div>
-              <div className="flex items-center justify-between text-ash-500">
                 <span>AUTH SECURITY:</span>
-                <span className="text-ash-300">BCRYPT + JWT HS256</span>
+                <span className="text-ash-300">HTTPONLY + CSRF</span>
               </div>
             </div>
           </div>

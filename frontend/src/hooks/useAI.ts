@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AxiosError } from 'axios'
 import { aiApi } from '@/services/api'
+import type { AIRequestPayload, AIResponse, VaultQueryResponse, VaultStatusResponse } from '@/types/api'
 import toast from 'react-hot-toast'
 
 export const AI_KEY = 'ai'
 
 export function useGenerateAI() {
   const qc = useQueryClient()
-  return useMutation({
+  return useMutation<AIResponse, AxiosError<{ detail?: string }>, AIRequestPayload>({
     mutationFn: aiApi.generate,
     onSuccess: (data, variables) => {
       qc.invalidateQueries({ queryKey: ['notes', variables.note_id] })
@@ -25,7 +27,7 @@ export function useGenerateAI() {
 }
 
 export function useAskVault() {
-  return useMutation({
+  return useMutation<VaultQueryResponse, AxiosError<{ detail?: string }>, { query: string; top_k?: number }>({
     mutationFn: aiApi.askVault,
     onError: (err) => {
       const msg = err.response?.data?.detail || 'Vault retrieval failed'
@@ -35,9 +37,9 @@ export function useAskVault() {
 }
 
 export function useVaultStatus() {
-  return useQuery({
+  return useQuery<VaultStatusResponse>({
     queryKey: [AI_KEY, 'vault-status'],
     queryFn: aiApi.vaultStatus,
-    staleTime: 1000 * 30, // 30s cache
+    staleTime: 1000 * 30,
   })
 }

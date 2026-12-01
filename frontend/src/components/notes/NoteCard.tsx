@@ -2,22 +2,23 @@ import { useNavigate } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { MoreHorizontal, Archive, Trash2, Share2, Clock, Globe, Flame, Download, Pin } from 'lucide-react'
 import clsx from 'clsx'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, MouseEvent, ReactNode } from 'react'
 import { useUpdateNote, useDeleteNote, useToggleShare } from '@/hooks/useNotes'
 import { exportNoteAsMarkdown } from '@/utils/exportNote'
+import type { Note } from '@/types/api'
 import toast from 'react-hot-toast'
 
-export default function NoteCard({ note }) {
+export default function NoteCard({ note }: { note: Note }) {
   const navigate = useNavigate()
   const updateNote = useUpdateNote()
   const deleteNote = useDeleteNote()
   const toggleShare = useToggleShare()
   const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    function handler(e) {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false)
+    function handler(e: globalThis.MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
@@ -34,20 +35,20 @@ export default function NoteCard({ note }) {
     }
   }
 
-  const handleTogglePin = (e) => {
+  const handleTogglePin = (e: MouseEvent) => {
     e.stopPropagation()
     updateNote.mutate({ id: note.id, data: { is_pinned: !note.is_pinned } })
     toast.success(note.is_pinned ? 'Note unpinned' : 'Note pinned to top')
   }
 
-  const handleArchive = (e) => {
+  const handleArchive = (e: MouseEvent) => {
     e.stopPropagation()
     updateNote.mutate({ id: note.id, data: { is_archived: !note.is_archived } })
     setMenuOpen(false)
     toast.success(note.is_archived ? 'Note restored to workspace' : 'Note archived')
   }
 
-  const handleDelete = (e) => {
+  const handleDelete = (e: MouseEvent) => {
     e.stopPropagation()
     if (confirm('Permanently delete this note?')) {
       deleteNote.mutate(note.id)
@@ -55,30 +56,26 @@ export default function NoteCard({ note }) {
     setMenuOpen(false)
   }
 
-  const handleShare = (e) => {
+  const handleShare = (e: MouseEvent) => {
     e.stopPropagation()
     toggleShare.mutate(note.id)
     setMenuOpen(false)
   }
 
-  const handleExport = (e) => {
+  const handleExport = (e: MouseEvent) => {
     e.stopPropagation()
     exportNoteAsMarkdown(note.title, note.content || '')
     setMenuOpen(false)
     toast.success('Exported as .md')
   }
 
-  const hasAI = Boolean(note.ai_generation)
-
   return (
     <article
       onClick={() => navigate(`/notes/${note.id}`)}
       className="card-hover group relative p-4.5 flex flex-col gap-3.5 animate-fade-in border-obsidian-750/90 rounded-lg overflow-hidden"
     >
-      {/* Subtle top thermal fissure line */}
       <div className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-magma/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
 
-      {/* Badges row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
           {note.is_pinned && (
@@ -93,7 +90,7 @@ export default function NoteCard({ note }) {
               PUBLIC
             </span>
           )}
-          {hasAI && (
+          {Boolean(note.ai_generation) && (
             <span className="badge bg-magma/15 text-magma-blaze border border-magma/30 text-[9px] gap-1 px-1.5 py-0.5">
               <Flame size={9} />
               AI ANALYZED
@@ -101,7 +98,6 @@ export default function NoteCard({ note }) {
           )}
         </div>
 
-        {/* Action buttons */}
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             onClick={handleTogglePin}
@@ -111,7 +107,6 @@ export default function NoteCard({ note }) {
                 ? 'text-ember-gold opacity-100 hover:bg-ember-gold/15'
                 : 'opacity-0 group-hover:opacity-100 text-ash-500 hover:text-ash-100 hover:bg-obsidian-750'
             )}
-            title={note.is_pinned ? 'Unpin note' : 'Pin to top'}
             aria-label="Toggle pin"
           >
             <Pin size={13} className={note.is_pinned ? 'fill-ember-gold' : ''} />
@@ -119,7 +114,10 @@ export default function NoteCard({ note }) {
 
           <div className="relative" ref={menuRef}>
             <button
-              onClick={(e) => { e.stopPropagation(); setMenuOpen((p) => !p) }}
+              onClick={(e) => {
+                e.stopPropagation()
+                setMenuOpen((p) => !p)
+              }}
               className="btn-icon opacity-0 group-hover:opacity-100 transition-opacity text-ash-500 hover:text-ash-100 w-7 h-7 hover:bg-obsidian-750"
               aria-label="Note actions"
             >
@@ -127,7 +125,13 @@ export default function NoteCard({ note }) {
             </button>
             {menuOpen && (
               <div className="absolute right-0 top-8 w-44 card glass rounded-md py-1.5 z-20 animate-slide-up shadow-2xl border-obsidian-600">
-                <MenuItem icon={<Pin size={13} className={note.is_pinned ? 'fill-ember-gold text-ember-gold' : ''} />} onClick={(e) => { handleTogglePin(e); setMenuOpen(false); }}>
+                <MenuItem
+                  icon={<Pin size={13} className={note.is_pinned ? 'fill-ember-gold text-ember-gold' : ''} />}
+                  onClick={(e) => {
+                    handleTogglePin(e)
+                    setMenuOpen(false)
+                  }}
+                >
                   {note.is_pinned ? 'Unpin Note' : 'Pin to Top'}
                 </MenuItem>
                 <MenuItem icon={<Archive size={13} />} onClick={handleArchive}>
@@ -149,7 +153,6 @@ export default function NoteCard({ note }) {
         </div>
       </div>
 
-      {/* Title */}
       <div>
         <h3 className="font-display text-sm font-semibold text-ash-100 tracking-wide truncate leading-snug group-hover:text-magma-blaze transition-colors [html:not(.dark)_&]:text-[#1E1916]">
           {note.title || 'Untitled Note'}
@@ -161,14 +164,17 @@ export default function NoteCard({ note }) {
         )}
       </div>
 
-      {/* Meta bottom */}
       <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-obsidian-800/80 [html:not(.dark)_&]:border-[#E8E1D9]">
         <div className="flex flex-wrap gap-1">
           {note.tags?.slice(0, 2).map((tag) => (
             <span
               key={tag.id}
               className="badge text-[9px] font-mono py-0.5 px-1.5"
-              style={{ background: `${tag.color || '#FF3815'}18`, color: tag.color || '#FF5722', border: `1px solid ${tag.color || '#FF3815'}40` }}
+              style={{
+                background: `${tag.color || '#FF3815'}18`,
+                color: tag.color || '#FF5722',
+                border: `1px solid ${tag.color || '#FF3815'}40`,
+              }}
             >
               #{tag.name}
             </span>
@@ -189,7 +195,17 @@ export default function NoteCard({ note }) {
   )
 }
 
-function MenuItem({ icon, onClick, children, danger }) {
+function MenuItem({
+  icon,
+  onClick,
+  children,
+  danger,
+}: {
+  icon: ReactNode
+  onClick: (e: MouseEvent) => void
+  children: ReactNode
+  danger?: boolean
+}) {
   return (
     <button
       onClick={onClick}

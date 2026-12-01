@@ -17,7 +17,7 @@ export default function SkeletonCard() {
   )
 }
 
-export function SkeletonText({ lines = 3, className = '' }) {
+export function SkeletonText({ lines = 3, className = '' }: { lines?: number; className?: string }) {
   return (
     <div className={`space-y-2 ${className}`}>
       {Array.from({ length: lines }).map((_, i) => (
@@ -27,6 +27,6 @@ export function SkeletonText({ lines = 3, className = '' }) {
   )
 }
 
-export function SkeletonBlock({ className = '' }) {
+export function SkeletonBlock({ className = '' }: { className?: string }) {
   return <div className={`shimmer rounded-xl ${className}`} />
 }

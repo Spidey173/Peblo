@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import AuthLayout from '@/layouts/AuthLayout'
@@ -11,24 +11,24 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
     const result = await login(form.email, form.password)
     if (!result.success) {
-      setError(result.error)
-      toast.error(result.error)
+      const msg = result.error || 'Login failed'
+      setError(msg)
+      toast.error(msg)
     }
   }
 
   return (
-    <AuthLayout
-      title="SIGN IN"
-      subtitle="Access your personal notes workspace"
-    >
+    <AuthLayout title="SIGN IN" subtitle="Access your personal notes workspace">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label htmlFor="login-email" className="input-label">Email Address</label>
+          <label htmlFor="login-email" className="input-label">
+            Email Address
+          </label>
           <input
             id="login-email"
             type="email"
@@ -41,7 +41,9 @@ export default function LoginPage() {
           />
         </div>
         <div>
-          <label htmlFor="login-password" className="input-label">Password</label>
+          <label htmlFor="login-password" className="input-label">
+            Password
+          </label>
           <div className="relative">
             <input
               id="login-password"

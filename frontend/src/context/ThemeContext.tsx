@@ -1,9 +1,14 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 
-const ThemeContext = createContext(null)
+interface ThemeContextValue {
+  isDark: boolean
+  toggle: () => void
+}
 
-export function ThemeProvider({ children }) {
-  const [isDark, setIsDark] = useState(() => {
+const ThemeContext = createContext<ThemeContextValue | null>(null)
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [isDark, setIsDark] = useState<boolean>(() => {
     const stored = localStorage.getItem('peblo_theme')
     if (stored) return stored === 'dark'
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true
@@ -19,21 +24,16 @@ export function ThemeProvider({ children }) {
       root.classList.add('light')
     }
     localStorage.setItem('peblo_theme', isDark ? 'dark' : 'light')
-    // Update meta theme-color for mobile browsers
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) meta.setAttribute('content', isDark ? '#030712' : '#f9fafb')
   }, [isDark])
 
   const toggle = useCallback(() => setIsDark((p) => !p), [])
 
-  return (
-    <ThemeContext.Provider value={{ isDark, toggle }}>
-      {children}
-    </ThemeContext.Provider>
-  )
+  return <ThemeContext.Provider value={{ isDark, toggle }}>{children}</ThemeContext.Provider>
 }
 
-export function useTheme() {
+export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext)
   if (!ctx) throw new Error('useTheme must be used within ThemeProvider')
   return ctx

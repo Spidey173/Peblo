@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, ChangeEvent, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import AuthLayout from '@/layouts/AuthLayout'
@@ -11,7 +11,8 @@ export default function SignupPage() {
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
 
-  const handleChange = (e) => setForm((p) => ({ ...p, [e.target.name]: e.target.value }))
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) =>
+    setForm((p) => ({ ...p, [e.target.name]: e.target.value }))
 
   const getPasswordStrength = () => {
     const p = form.password
@@ -28,7 +29,7 @@ export default function SignupPage() {
   const strengthColors = ['bg-magma-crimson', 'bg-ember-amber', 'bg-ember-gold', 'bg-emerald-500']
   const strengthLabels = ['Weak', 'Fair', 'Good', 'Strong']
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
     if (form.password.length < 8) {
@@ -37,8 +38,9 @@ export default function SignupPage() {
     }
     const result = await signup(form)
     if (!result.success) {
-      setError(result.error)
-      toast.error(result.error)
+      const msg = result.error || 'Signup failed'
+      setError(msg)
+      toast.error(msg)
     } else {
       toast.success('Workspace established. Welcome to Peblo!')
     }
@@ -49,7 +51,9 @@ export default function SignupPage() {
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="signup-fullname" className="input-label">Full Name</label>
+            <label htmlFor="signup-fullname" className="input-label">
+              Full Name
+            </label>
             <input
               id="signup-fullname"
               name="full_name"
@@ -61,7 +65,9 @@ export default function SignupPage() {
             />
           </div>
           <div>
-            <label htmlFor="signup-username" className="input-label">Username</label>
+            <label htmlFor="signup-username" className="input-label">
+              Username
+            </label>
             <input
               id="signup-username"
               name="username"
@@ -75,7 +81,9 @@ export default function SignupPage() {
           </div>
         </div>
         <div>
-          <label htmlFor="signup-email" className="input-label">Email Address</label>
+          <label htmlFor="signup-email" className="input-label">
+            Email Address
+          </label>
           <input
             id="signup-email"
             name="email"
@@ -89,7 +97,9 @@ export default function SignupPage() {
           />
         </div>
         <div>
-          <label htmlFor="signup-password" className="input-label">Password</label>
+          <label htmlFor="signup-password" className="input-label">
+            Password
+          </label>
           <div className="relative">
             <input
               id="signup-password"
@@ -111,7 +121,6 @@ export default function SignupPage() {
             </button>
           </div>
 
-          {/* Password strength meter */}
           {form.password && (
             <div className="mt-2 space-y-1">
               <div className="flex gap-1 h-1">

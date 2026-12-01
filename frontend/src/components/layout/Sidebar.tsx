@@ -1,17 +1,29 @@
+import { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { useCreateNote, useNotes } from '@/hooks/useNotes'
 import { useTags, useDeleteTag } from '@/hooks/useTags'
 import { notesApi } from '@/services/api'
 import {
-  FileText, Archive, LayoutDashboard, Plus, LogOut,
-  Flame, Moon, Sun, X, Search, Download, Brain, Activity
+  FileText,
+  Archive,
+  LayoutDashboard,
+  Plus,
+  LogOut,
+  Flame,
+  Moon,
+  Sun,
+  X,
+  Search,
+  Download,
+  Brain,
+  Activity,
 } from 'lucide-react'
 import { useTheme } from '@/context/ThemeContext'
 import clsx from 'clsx'
 import toast from 'react-hot-toast'
 
-export default function Sidebar({ isOpen, onClose }) {
+export default function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose?: () => void }) {
   const { user, logout } = useAuth()
   const { isDark, toggle } = useTheme()
   const navigate = useNavigate()
@@ -60,38 +72,25 @@ export default function Sidebar({ isOpen, onClose }) {
     }
   }
 
-  const handleNav = () => {
-    onClose?.()
-  }
-
-  const openSearch = () => {
-    window.dispatchEvent(new CustomEvent('peblo:search'))
-    onClose?.()
-  }
-
   const initials = user?.full_name
-    ? user.full_name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()
+    ? user.full_name
+        .split(' ')
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
     : user?.username?.slice(0, 2).toUpperCase() || 'OP'
 
   return (
     <>
-      {/* Mobile overlay */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm lg:hidden"
-          onClick={onClose}
-        />
-      )}
-
+      {isOpen && <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm lg:hidden" onClick={onClose} />}
       <aside
         className={clsx(
           'fixed lg:static inset-y-0 left-0 z-50 w-64 shrink-0 h-screen flex flex-col border-r overflow-hidden transition-transform duration-300 ease-out',
-          'bg-obsidian-900 border-obsidian-750',
-          '[html:not(.dark)_&]:bg-[#EDE6DF] [html:not(.dark)_&]:border-[#D8CECA]',
+          'bg-obsidian-900 border-obsidian-750 [html:not(.dark)_&]:bg-[#EDE6DF] [html:not(.dark)_&]:border-[#D8CECA]',
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        {/* Brand Header */}
         <div className="px-4 pt-5 pb-3 border-b border-obsidian-750 [html:not(.dark)_&]:border-[#D8CECA]">
           <div className="flex items-center justify-between mb-3.5">
             <div className="flex items-center gap-2.5">
@@ -107,47 +106,39 @@ export default function Sidebar({ isOpen, onClose }) {
                 </span>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="btn-ghost btn-icon lg:hidden text-ash-400"
-              aria-label="Close Sidebar"
-            >
+            <button onClick={onClose} className="btn-ghost btn-icon lg:hidden text-ash-400" aria-label="Close Sidebar">
               <X size={16} />
             </button>
           </div>
 
-          {/* Quick Search Button */}
           <button
-            onClick={openSearch}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('peblo:search'))
+              onClose?.()
+            }}
             className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-obsidian-950 border border-obsidian-800 text-xs font-mono text-ash-500 hover:text-ash-200 hover:border-obsidian-700 transition-all [html:not(.dark)_&]:bg-white [html:not(.dark)_&]:border-[#D8CECA] [html:not(.dark)_&]:text-[#695D55] mb-2"
           >
             <span className="flex items-center gap-2">
               <Search size={13} className="text-ash-500" />
               <span>Search notes...</span>
             </span>
-            <kbd className="px-1.5 py-0.5 rounded bg-obsidian-850 border border-obsidian-750 text-[10px] text-ash-500 [html:not(.dark)_&]:bg-[#EAE2DA] [html:not(.dark)_&]:border-[#D8CECA]">
-              ⌘K
-            </kbd>
+            <kbd className="px-1.5 py-0.5 rounded bg-obsidian-850 border border-obsidian-750 text-[10px] text-ash-500">⌘K</kbd>
           </button>
 
-          {/* Ask Note Brain Copilot Button */}
           <button
             onClick={() => {
               window.dispatchEvent(new CustomEvent('peblo:open-copilot'))
               onClose?.()
             }}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-gradient-to-r from-magma/15 via-ember-amber/10 to-transparent border border-magma/30 text-xs font-mono text-magma-blaze hover:border-magma/60 transition-all mb-2.5 [html:not(.dark)_&]:from-amber-100/50 [html:not(.dark)_&]:border-amber-300"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-md bg-gradient-to-r from-magma/15 via-ember-amber/10 to-transparent border border-magma/30 text-xs font-mono text-magma-blaze hover:border-magma/60 transition-all mb-2.5"
           >
             <span className="flex items-center gap-2">
               <Brain size={13} className="text-magma" />
               <span className="font-semibold">Ask Note Brain</span>
             </span>
-            <kbd className="px-1.5 py-0.5 rounded bg-obsidian-850 border border-obsidian-750 text-[10px] text-ash-400 [html:not(.dark)_&]:bg-[#EAE2DA] [html:not(.dark)_&]:border-[#D8CECA]">
-              ⌘J
-            </kbd>
+            <kbd className="px-1.5 py-0.5 rounded bg-obsidian-850 border border-obsidian-750 text-[10px] text-ash-400">⌘J</kbd>
           </button>
 
-          {/* New Note Button */}
           <button
             onClick={handleNewNote}
             disabled={createNote.isPending}
@@ -159,44 +150,17 @@ export default function Sidebar({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Navigation Sections */}
         <nav className="flex-1 overflow-y-auto scrollbar-hide px-3 py-3 space-y-1">
-          <p className="px-3 pt-1 text-[10px] font-mono uppercase tracking-widest text-ash-600 mb-1">
-            WORKSPACE
-          </p>
-          <NavItem
-            to="/notes"
-            icon={<FileText size={15} />}
-            label="All Notes"
-            badge={activeNotes.length}
-            onClick={handleNav}
-          />
-          <NavItem
-            to="/dashboard"
-            icon={<LayoutDashboard size={15} />}
-            label="Dashboard"
-            onClick={handleNav}
-          />
-          <NavItem
-            to="/evals"
-            icon={<Activity size={15} />}
-            label="RAG Evals"
-            onClick={handleNav}
-          />
-          <NavItem
-            to="/archived"
-            icon={<Archive size={15} />}
-            label="Archive"
-            onClick={handleNav}
-          />
+          <p className="px-3 pt-1 text-[10px] font-mono uppercase tracking-widest text-ash-600 mb-1">WORKSPACE</p>
+          <NavItem to="/notes" icon={<FileText size={15} />} label="All Notes" badge={activeNotes.length} onClick={onClose} />
+          <NavItem to="/dashboard" icon={<LayoutDashboard size={15} />} label="Dashboard" onClick={onClose} />
+          <NavItem to="/evals" icon={<Activity size={15} />} label="RAG Evals" onClick={onClose} />
+          <NavItem to="/archived" icon={<Archive size={15} />} label="Archive" onClick={onClose} />
 
-          {/* Tags */}
           {tags.length > 0 && (
             <div className="pt-4">
               <div className="flex items-center justify-between px-3 mb-1.5">
-                <p className="text-[10px] font-mono uppercase tracking-widest text-ash-600">
-                  TAGS
-                </p>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-ash-600">TAGS</p>
                 <span className="text-[10px] font-mono text-ash-600">{tags.length}</span>
               </div>
               <div className="space-y-0.5">
@@ -204,13 +168,13 @@ export default function Sidebar({ isOpen, onClose }) {
                   <div key={tag.id} className="group/tag flex items-center justify-between">
                     <NavLink
                       to={`/notes?tag_id=${tag.id}`}
-                      onClick={handleNav}
+                      onClick={onClose}
                       className={({ isActive }) =>
                         clsx(
                           'flex items-center gap-2.5 px-3 py-1.5 rounded-md text-xs font-mono transition-all duration-150 flex-1 min-w-0',
                           isActive
-                            ? 'text-ash-100 bg-obsidian-800 border-l-2 border-magma font-medium [html:not(.dark)_&]:text-[#1E1916] [html:not(.dark)_&]:bg-[#DDD4CB]'
-                            : 'text-ash-400 hover:text-ash-100 hover:bg-obsidian-850 [html:not(.dark)_&]:text-[#695D55] [html:not(.dark)_&]:hover:bg-[#E2D8CF]'
+                            ? 'text-ash-100 bg-obsidian-800 border-l-2 border-magma font-medium'
+                            : 'text-ash-400 hover:text-ash-100 hover:bg-obsidian-850'
                         )
                       }
                     >
@@ -222,12 +186,9 @@ export default function Sidebar({ isOpen, onClose }) {
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        if (confirm(`Delete tag #${tag.name}?`)) {
-                          deleteTag.mutate(tag.id)
-                        }
+                        if (confirm(`Delete tag #${tag.name}?`)) deleteTag.mutate(tag.id)
                       }}
-                      className="opacity-0 group-hover/tag:opacity-100 p-1 rounded text-ash-500 hover:text-red-400 hover:bg-magma-crimson/15 transition-all mr-1"
-                      title="Delete tag"
+                      className="opacity-0 group-hover/tag:opacity-100 p-1 rounded text-ash-500 hover:text-red-400 mr-1"
                       aria-label={`Delete tag ${tag.name}`}
                     >
                       <X size={11} />
@@ -237,21 +198,8 @@ export default function Sidebar({ isOpen, onClose }) {
               </div>
             </div>
           )}
-
-          {/* Shortcuts Info */}
-          <div className="pt-4 hidden lg:block border-t border-obsidian-800/80 mt-4 [html:not(.dark)_&]:border-[#D8CECA]">
-            <p className="px-3 text-[10px] font-mono uppercase tracking-widest text-ash-600 mb-2">
-              SHORTCUTS
-            </p>
-            <div className="px-3 space-y-1.5">
-              <ShortcutHint keys={['⌘', 'K']} label="Search" />
-              <ShortcutHint keys={['⌘', 'N']} label="New Note" />
-              <ShortcutHint keys={['⌘', 'S']} label="Save" />
-            </div>
-          </div>
         </nav>
 
-        {/* Sidebar Footer */}
         <div className="px-3 py-3 border-t border-obsidian-750 space-y-1 [html:not(.dark)_&]:border-[#D8CECA]">
           <button onClick={handleExportBackup} className="sidebar-item w-full text-xs font-mono justify-between text-ash-400 hover:text-ash-100">
             <span className="flex items-center gap-2.5">
@@ -265,15 +213,13 @@ export default function Sidebar({ isOpen, onClose }) {
               <span>{isDark ? 'Light Theme' : 'Dark Theme'}</span>
             </span>
           </button>
-          <button onClick={logout} className="sidebar-item w-full text-xs font-mono text-red-400 hover:text-red-300 hover:bg-magma-crimson/10">
+          <button onClick={() => void logout()} className="sidebar-item w-full text-xs font-mono text-red-400 hover:text-red-300 hover:bg-magma-crimson/10">
             <LogOut size={14} />
             <span>Sign Out</span>
           </button>
-
-          {/* User Profile Pill */}
           <div className="flex items-center gap-2.5 px-3 py-2 mt-1 rounded-md bg-obsidian-950 border border-obsidian-800 [html:not(.dark)_&]:bg-white [html:not(.dark)_&]:border-[#D8CECA]">
             <div
-              className="w-7 h-7 rounded-md bg-magma-crimson border border-magma-blaze/40 flex items-center justify-center text-xs font-mono font-bold text-white shrink-0 shadow-sm"
+              className="w-7 h-7 rounded-md bg-magma-crimson border border-magma-blaze/40 flex items-center justify-center text-xs font-mono font-bold text-white shrink-0"
               style={{ background: user?.avatar_color || '#E01E00' }}
             >
               {initials}
@@ -291,7 +237,19 @@ export default function Sidebar({ isOpen, onClose }) {
   )
 }
 
-function NavItem({ to, icon, label, badge, onClick }) {
+function NavItem({
+  to,
+  icon,
+  label,
+  badge,
+  onClick,
+}: {
+  to: string
+  icon: ReactNode
+  label: string
+  badge?: number
+  onClick?: () => void
+}) {
   return (
     <NavLink
       to={to}
@@ -301,8 +259,8 @@ function NavItem({ to, icon, label, badge, onClick }) {
         clsx(
           'flex items-center justify-between px-3 py-2 rounded-md text-xs font-mono transition-all duration-150',
           isActive
-            ? 'text-ash-100 bg-obsidian-800 border-l-2 border-magma font-medium [html:not(.dark)_&]:text-magma-crimson [html:not(.dark)_&]:bg-[#E4DAD1] [html:not(.dark)_&]:border-magma'
-            : 'text-ash-400 hover:text-ash-100 hover:bg-obsidian-850 [html:not(.dark)_&]:text-[#695D55] [html:not(.dark)_&]:hover:text-[#1E1916] [html:not(.dark)_&]:hover:bg-[#E4DAD1]'
+            ? 'text-ash-100 bg-obsidian-800 border-l-2 border-magma font-medium [html:not(.dark)_&]:text-magma-crimson [html:not(.dark)_&]:bg-[#E4DAD1]'
+            : 'text-ash-400 hover:text-ash-100 hover:bg-obsidian-850 [html:not(.dark)_&]:text-[#695D55]'
         )
       }
     >
@@ -311,28 +269,8 @@ function NavItem({ to, icon, label, badge, onClick }) {
         <span>{label}</span>
       </span>
       {badge !== undefined && (
-        <span className="text-[10px] px-1.5 py-0.2 rounded bg-obsidian-950 border border-obsidian-800 text-ash-500 [html:not(.dark)_&]:bg-white [html:not(.dark)_&]:border-[#D8CECA]">
-          {badge}
-        </span>
+        <span className="text-[10px] px-1.5 py-0.2 rounded bg-obsidian-950 border border-obsidian-800 text-ash-500">{badge}</span>
       )}
     </NavLink>
-  )
-}
-
-function ShortcutHint({ keys, label }) {
-  return (
-    <div className="flex items-center justify-between text-xs text-ash-500 [html:not(.dark)_&]:text-[#695D55]">
-      <span className="text-[11px] font-mono">{label}</span>
-      <div className="flex items-center gap-0.5">
-        {keys.map((key, i) => (
-          <kbd
-            key={i}
-            className="px-1.5 py-0.5 rounded bg-obsidian-950 border border-obsidian-750 text-ash-400 font-mono text-[10px] [html:not(.dark)_&]:bg-white [html:not(.dark)_&]:border-[#D8CECA]"
-          >
-            {key}
-          </kbd>
-        ))}
-      </div>
-    </div>
   )
 }

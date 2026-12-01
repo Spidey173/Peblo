@@ -10,11 +10,12 @@ import { exportNoteAsMarkdown } from '@/utils/exportNote'
 import toast from 'react-hot-toast'
 
 export default function PublicNotePage() {
-  const { token } = useParams()
+  const { token } = useParams<{ token: string }>()
   const [copied, setCopied] = useState(false)
   const { data: note, isLoading, isError } = useQuery({
     queryKey: ['public-note', token],
-    queryFn: () => notesApi.getPublic(token),
+    queryFn: () => notesApi.getPublic(token!),
+    enabled: !!token,
     retry: false,
   })
 
@@ -23,12 +24,6 @@ export default function PublicNotePage() {
     setCopied(true)
     toast.success('Public link cast to clipboard!')
     setTimeout(() => setCopied(false), 2000)
-  }
-
-  const exportMarkdown = () => {
-    if (!note) return
-    exportNoteAsMarkdown(note.title, note.content)
-    toast.success('Markdown file exported!')
   }
 
   if (isLoading) {
@@ -68,22 +63,25 @@ export default function PublicNotePage() {
 
   return (
     <div className="min-h-screen bg-obsidian-950 text-ash-100">
-      {/* Crucible Nav Bar */}
       <nav className="sticky top-0 z-10 border-b border-obsidian-750 px-4 sm:px-6 py-3 flex items-center gap-3 bg-obsidian-900/90 backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded bg-gradient-to-br from-magma to-magma-crimson flex items-center justify-center shadow-magma-sm">
             <Flame size={13} className="text-white fill-white/40" />
           </div>
-          <span className="font-display font-bold text-sm tracking-wider text-ash-100">
-            PEBLO // CAST
-          </span>
+          <span className="font-display font-bold text-sm tracking-wider text-ash-100">PEBLO // CAST</span>
         </div>
         <div className="h-4 w-px bg-obsidian-750" />
         <span className="flex items-center gap-1.5 text-xs font-mono text-emerald-400">
           <Globe size={11} /> PUBLIC SLATE
         </span>
         <div className="flex-1" />
-        <button onClick={exportMarkdown} className="btn-secondary btn-sm gap-1.5 text-xs font-mono">
+        <button
+          onClick={() => {
+            exportNoteAsMarkdown(note.title, note.content)
+            toast.success('Markdown file exported!')
+          }}
+          className="btn-secondary btn-sm gap-1.5 text-xs font-mono"
+        >
           <Download size={12} /> EXPORT .MD
         </button>
         <button onClick={copyLink} className="btn-secondary btn-sm gap-1.5 text-xs font-mono">
@@ -92,16 +90,18 @@ export default function PublicNotePage() {
         </button>
       </nav>
 
-      {/* Tempered Slate Content */}
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16 animate-fade-in">
-        {/* Thermal Tags */}
         {note.tags?.length > 0 && (
           <div className="flex flex-wrap gap-2 mb-6">
             {note.tags.map((tag) => (
               <span
                 key={tag.id}
                 className="badge text-[10px] font-mono py-0.5 px-2"
-                style={{ background: `${tag.color || '#FF3815'}18`, color: tag.color || '#FF5722', border: `1px solid ${tag.color || '#FF3815'}40` }}
+                style={{
+                  background: `${tag.color || '#FF3815'}18`,
+                  color: tag.color || '#FF5722',
+                  border: `1px solid ${tag.color || '#FF3815'}40`,
+                }}
               >
                 #{tag.name}
               </span>
@@ -125,12 +125,10 @@ export default function PublicNotePage() {
           )}
         </div>
 
-        {/* Rendered Markdown Slate */}
         <div className="card p-6 sm:p-8 border-obsidian-750 bg-obsidian-900/60 shadow-xl">
           <MarkdownView content={note.content} editable={false} />
         </div>
 
-        {/* Catalyst Insights */}
         {ai && (
           <div className="mt-12 pt-8 border-t border-obsidian-750 space-y-4">
             <div className="flex items-center gap-2 mb-4">
@@ -139,7 +137,6 @@ export default function PublicNotePage() {
                 CATALYZED DIRECTIVES // GROQ INFERENCE
               </span>
             </div>
-
             {ai.summary && (
               <div className="card p-5 border-obsidian-750">
                 <div className="flex items-center gap-2 mb-2">
@@ -149,8 +146,7 @@ export default function PublicNotePage() {
                 <p className="text-sm text-ash-300 leading-relaxed font-sans">{ai.summary}</p>
               </div>
             )}
-
-            {ai.action_items?.length > 0 && (
+            {ai.action_items && ai.action_items.length > 0 && (
               <div className="card p-5 border-obsidian-750">
                 <div className="flex items-center gap-2 mb-3">
                   <Layers size={13} className="text-ember-gold" />
@@ -160,7 +156,10 @@ export default function PublicNotePage() {
                 </div>
                 <ul className="space-y-2">
                   {ai.action_items.map((item, i) => (
-                    <li key={i} className="flex items-start gap-2.5 text-xs font-mono text-ash-300 bg-obsidian-950 p-2.5 rounded border border-obsidian-800">
+                    <li
+                      key={i}
+                      className="flex items-start gap-2.5 text-xs font-mono text-ash-300 bg-obsidian-950 p-2.5 rounded border border-obsidian-800"
+                    >
                       <span className="w-4 h-4 rounded bg-magma/20 text-magma border border-magma/40 flex items-center justify-center text-[9px] font-bold shrink-0 mt-0.5">
                         {i + 1}
                       </span>
@@ -172,12 +171,6 @@ export default function PublicNotePage() {
             )}
           </div>
         )}
-
-        {/* Foundry Seal Footer */}
-        <div className="mt-16 pt-6 border-t border-obsidian-800 flex items-center justify-center gap-2 text-xs font-mono text-ash-600">
-          <Flame size={12} className="text-magma" />
-          <span>CAST IN THE PEBLO OBSIDIAN FORGE</span>
-        </div>
       </main>
     </div>
   )

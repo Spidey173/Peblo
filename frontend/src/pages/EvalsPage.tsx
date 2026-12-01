@@ -1,15 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { aiApi } from '@/services/api'
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  Legend,
-} from 'recharts'
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts'
 import { Activity, Play, CheckCircle2, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -23,7 +14,7 @@ export default function EvalsPage() {
   const runEval = useMutation({
     mutationFn: aiApi.runEval,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ai-evals'] })
+      void queryClient.invalidateQueries({ queryKey: ['ai-evals'] })
       toast.success('Golden eval run completed')
     },
     onError: () => {
@@ -53,11 +44,7 @@ export default function EvalsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => runEval.mutate()}
-          disabled={runEval.isPending}
-          className="btn-primary text-xs font-mono gap-2"
-        >
+        <button onClick={() => runEval.mutate()} disabled={runEval.isPending} className="btn-primary text-xs font-mono gap-2">
           <Play size={14} />
           {runEval.isPending ? 'RUNNING EVAL...' : 'RUN GOLDEN EVAL'}
         </button>
@@ -71,9 +58,7 @@ export default function EvalsPage() {
           <div className="card p-4 border-obsidian-750 flex items-center justify-between">
             <div>
               <p className="text-[10px] font-mono uppercase text-ash-500">CI Golden Gate</p>
-              <p className="text-lg font-display font-bold text-ash-100 mt-1">
-                {latest.passed_gate ? 'PASSED' : 'FAILED'}
-              </p>
+              <p className="text-lg font-display font-bold text-ash-100 mt-1">{latest.passed_gate ? 'PASSED' : 'FAILED'}</p>
             </div>
             {latest.passed_gate ? (
               <CheckCircle2 className="text-emerald-400" size={24} />
@@ -85,13 +70,9 @@ export default function EvalsPage() {
       )}
 
       <div className="card p-6 border-obsidian-750">
-        <h2 className="text-sm font-mono uppercase tracking-wider text-ash-300 mb-4">
-          Metrics Over Time (%)
-        </h2>
+        <h2 className="text-sm font-mono uppercase tracking-wider text-ash-300 mb-4">Metrics Over Time (%)</h2>
         {isLoading ? (
-          <div className="h-72 flex items-center justify-center text-xs font-mono text-ash-500">
-            Loading evaluation history...
-          </div>
+          <div className="h-72 flex items-center justify-center text-xs font-mono text-ash-500">Loading evaluation history...</div>
         ) : chartData.length === 0 ? (
           <div className="h-72 flex flex-col items-center justify-center text-xs font-mono text-ash-500 gap-2">
             <p>No evaluation runs recorded yet.</p>
@@ -118,13 +99,11 @@ export default function EvalsPage() {
   )
 }
 
-function MetricCard({ label, value }) {
+function MetricCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="card p-4 border-obsidian-750">
       <p className="text-[10px] font-mono uppercase text-ash-500">{label}</p>
-      <p className="text-2xl font-display font-bold text-ash-100 mt-1 [html:not(.dark)_&]:text-[#1E1916]">
-        {value}
-      </p>
+      <p className="text-2xl font-display font-bold text-ash-100 mt-1 [html:not(.dark)_&]:text-[#1E1916]">{value}</p>
     </div>
   )
 }

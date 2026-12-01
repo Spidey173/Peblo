@@ -25,7 +25,9 @@ export default function ArchivedPage() {
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
         {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
+            {Array.from({ length: 4 }).map((_, i) => (
+              <SkeletonCard key={i} />
+            ))}
           </div>
         ) : notes.length === 0 ? (
           <div className="flex items-center justify-center h-[50vh]">
@@ -33,9 +35,7 @@ export default function ArchivedPage() {
               <div className="w-12 h-12 rounded-lg bg-obsidian-800 border border-obsidian-700 flex items-center justify-center mx-auto mb-3 text-ash-500">
                 <Archive size={20} />
               </div>
-              <h3 className="font-display font-semibold text-ash-100 text-sm tracking-wide">
-                NO ARCHIVED NOTES
-              </h3>
+              <h3 className="font-display font-semibold text-ash-100 text-sm tracking-wide">NO ARCHIVED NOTES</h3>
               <p className="text-xs text-ash-500 mt-1 font-mono">
                 Notes you archive are safely stored here out of your primary workspace.
               </p>
@@ -43,7 +43,9 @@ export default function ArchivedPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {notes.map((note) => <NoteCard key={note.id} note={note} />)}
+            {notes.map((note) => (
+              <NoteCard key={note.id} note={note} />
+            ))}
           </div>
         )}
       </div>

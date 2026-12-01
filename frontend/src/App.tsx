@@ -1,3 +1,4 @@
+import { ReactNode } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { ThemeProvider } from '@/context/ThemeContext'
@@ -11,16 +12,16 @@ import EvalsPage from '@/pages/EvalsPage'
 import PublicNotePage from '@/pages/PublicNotePage'
 import ArchivedPage from '@/pages/ArchivedPage'
 
-function ProtectedRoute({ children }) {
+function ProtectedRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isInitializing } = useAuth()
   if (isInitializing) return null
-  return isAuthenticated ? children : <Navigate to="/login" replace />
+  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />
 }
 
-function GuestRoute({ children }) {
+function GuestRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isInitializing } = useAuth()
   if (isInitializing) return null
-  return !isAuthenticated ? children : <Navigate to="/notes" replace />
+  return !isAuthenticated ? <>{children}</> : <Navigate to="/notes" replace />
 }
 
 export default function App() {
@@ -28,14 +29,10 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <Routes>
-          {/* Guest routes */}
           <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
           <Route path="/signup" element={<GuestRoute><SignupPage /></GuestRoute>} />
-
-          {/* Public note (no auth required) */}
           <Route path="/share/:token" element={<PublicNotePage />} />
 
-          {/* Protected app routes */}
           <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/notes" replace />} />
             <Route path="notes" element={<NotesPage />} />
