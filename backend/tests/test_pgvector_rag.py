@@ -160,3 +160,66 @@ def test_api_error_paths(client, user_a_headers):
     )
     assert updated.status_code == 200
     assert updated.json()["version"] == 2
+
+
+def test_ai_evals_endpoints(client, user_a_headers):
+    """Verify /api/ai/evals/run persists EvalRun and /api/ai/evals lists it."""
+    list_before = client.get("/api/ai/evals", headers=user_a_headers)
+    assert list_before.status_code == 200
+
+    run_resp = client.post("/api/ai/evals/run", headers=user_a_headers)
+    assert run_resp.status_code == 201
+    data = run_resp.json()
+    assert data["dataset_name"] == "rag_golden_set.json"
+    assert data["mode"] == "hybrid_rrf"
+    assert "faithfulness" in data
+    assert "recall_at_3" in data
+
+    list_after = client.get("/api/ai/evals", headers=user_a_headers)
+    assert list_after.status_code == 200
+    assert any(r["id"] == data["id"] for r in list_after.json())
+
+
+@pytest.mark.asyncio
+async def test_llm_judge_claim_verifier_flags_and_fallbacks():
+    from app.core.config import settings
+    from app.services.citation_verifier import LLMJudgeClaimVerifier
+
+    verifier = LLMJudgeClaimVerifier()
+    sources = [
+        {
+            "chunk_id": "c1",
+            "note_id": "n1",
+            "title": "Architecture",
+            "chunk_text": "Peblo uses PostgreSQL with pgvector HNSW indexes for semantic retrieval.",
+        }
+    ]
+    answer = "Peblo uses PostgreSQL with pgvector HNSW indexes [Chunk: c1]. It runs on 128 GPUs."
+
+    mock_resp = {
+        "data": {
+            "verdicts": [
+                {
+                    "claim": "Peblo uses PostgreSQL with pgvector HNSW indexes",
+                    "supported": True,
+                    "supporting_span": "PostgreSQL with pgvector HNSW indexes",
+                },
+                {"claim": "It runs on 128 GPUs", "supported": False, "supporting_span": "NONE"},
+            ],
+            "unsupported": ["It runs on 128 GPUs"],
+        }
+    }
+    orig_key = settings.GROQ_API_KEY
+    settings.GROQ_API_KEY = "test-key"
+    try:
+        with patch("app.services.ai_service._call_groq_api", new=AsyncMock(return_value=mock_resp)):
+            res = await verifier.verify_async(answer, sources)
+        assert res["verifier"] == "llm_judge"
+        assert res["has_unsupported_claims"] is True
+        assert res["faithfulness_score"] == 0.5
+
+        with patch("app.services.ai_service._call_groq_api", new=AsyncMock(side_effect=RuntimeError("down"))):
+            fallback = await verifier.verify_async(answer, sources)
+        assert fallback["has_unsupported_claims"] is True
+    finally:
+        settings.GROQ_API_KEY = orig_key

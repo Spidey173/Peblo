@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -224,26 +225,32 @@ def _hybrid_search_impl(
         .all()
     )
 
-    ts_query = func.websearch_to_tsquery("english", query)
-    fts_rank_expr = func.ts_rank_cd(NoteEmbedding.search_vector, ts_query)
-    fts_records = (
-        db.query(
-            NoteEmbedding,
-            Note.title,
-            (1.0 - distance_expr).label("vector_similarity"),
-            fts_rank_expr.label("fts_rank"),
+    def _run_fts(ts_expr: Any) -> list:
+        rank_expr = func.ts_rank_cd(NoteEmbedding.search_vector, ts_expr)
+        return (
+            db.query(
+                NoteEmbedding,
+                Note.title,
+                (1.0 - distance_expr).label("vector_similarity"),
+                rank_expr.label("fts_rank"),
+            )
+            .join(Note, NoteEmbedding.note_id == Note.id)
+            .filter(
+                NoteEmbedding.user_id == user_id,
+                NoteEmbedding.embedding_model == provider.model_name,
+                Note.is_archived == False,
+                NoteEmbedding.search_vector.op("@@")(ts_expr),
+            )
+            .order_by(rank_expr.desc())
+            .limit(candidate_limit)
+            .all()
         )
-        .join(Note, NoteEmbedding.note_id == Note.id)
-        .filter(
-            NoteEmbedding.user_id == user_id,
-            NoteEmbedding.embedding_model == provider.model_name,
-            Note.is_archived == False,
-            NoteEmbedding.search_vector.op("@@")(ts_query),
-        )
-        .order_by(fts_rank_expr.desc())
-        .limit(candidate_limit)
-        .all()
-    )
+
+    fts_records = _run_fts(func.websearch_to_tsquery("english", query))
+    if not fts_records:
+        tokens = re.findall(r"[a-zA-Z0-9_]+", query)
+        if len(tokens) > 1:
+            fts_records = _run_fts(func.websearch_to_tsquery("english", " OR ".join(tokens)))
 
     merged: Dict[str, Dict[str, Any]] = {}
     vector_ranked_ids: List[str] = []
