@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.observability import metrics
+from app.core.observability import get_tracer, metrics
 from app.models.embedding import NoteEmbedding
 from app.models.note import Note
 from app.services.ai_service import _call_groq_api
@@ -184,6 +184,19 @@ def hybrid_search(
 
     _ = alpha  # retained for signature backwards-compatibility
     start = time.perf_counter()
+    tracer = get_tracer("peblo.rag")
+    with tracer.start_as_current_span("peblo.rag.hybrid_search"):
+        return _hybrid_search_impl(query, user_id, db, top_k, min_similarity, start)
+
+
+def _hybrid_search_impl(
+    query: str,
+    user_id: str,
+    db: Session,
+    top_k: int,
+    min_similarity: Optional[float],
+    start: float,
+) -> List[Dict[str, Any]]:
     provider = get_embedding_provider()
     effective_min_sim = settings.RAG_MIN_VECTOR_SIMILARITY if min_similarity is None else min_similarity
 

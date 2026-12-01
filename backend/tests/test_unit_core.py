@@ -244,3 +244,40 @@ def test_citation_verifier_flags_unsupported_claims():
     assert res_bad["has_unsupported_claims"] is True
     assert len(res_bad["unsupported_claims"]) == 1
     assert res_bad["faithfulness_score"] == 0.5
+
+
+def test_otel_trace_id_in_logs_and_prometheus_metrics():
+    from app.core.observability import configure_otel, get_tracer, render_prometheus_metrics
+
+    configure_otel()
+    tracer = get_tracer("peblo.test")
+    formatter = StructuredJsonFormatter()
+    with tracer.start_as_current_span("test-span"):
+        record = logging.LogRecord(
+            name="peblo.test",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="Traced log",
+            args=(),
+            exc_info=None,
+        )
+        parsed = json.loads(formatter.format(record))
+        assert "trace_id" in parsed and len(parsed["trace_id"]) == 32
+        assert "span_id" in parsed and len(parsed["span_id"]) == 16
+
+    payload, ctype = render_prometheus_metrics(
+        queue_depth={
+            "pending": 2,
+            "processing": 1,
+            "completed": 5,
+            "failed": 0,
+            "superseded": 0,
+            "oldest_pending_age_seconds": 1.5,
+        },
+        pool_stats={"size": 5, "checkedin": 4, "checkedout": 1, "overflow": 0},
+    )
+    text_out = payload.decode("utf-8")
+    assert "text/plain" in ctype
+    assert "peblo_outbox_queue_depth" in text_out
+    assert "peblo_db_pool_connections" in text_out

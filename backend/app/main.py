@@ -12,8 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.api import ai, auth, dashboard, notes, tags
 from app.core.config import settings
-from app.core.observability import configure_logging, metrics, request_id_ctx
-from app.db.database import get_db, is_serverless
+from app.core.observability import (
+    configure_logging,
+    configure_otel,
+    metrics,
+    render_prometheus_metrics,
+    request_id_ctx,
+)
+from app.db.database import engine as db_engine, get_db, is_serverless
 from app.services.indexing_service import get_queue_depth, run_indexing_worker_loop
 
 configure_logging(settings.LOG_LEVEL)
@@ -58,6 +64,7 @@ app = FastAPI(
     redoc_url="/api/redoc",
     lifespan=lifespan,
 )
+configure_otel(app, db_engine)
 
 app.add_middleware(
     CORSMiddleware,
@@ -187,3 +194,37 @@ def get_metrics(request: Request, db: Session = Depends(get_db)):
                 pass
     snap["db_pool"] = pool_stats
     return snap
+
+
+@app.get("/api/metrics/prometheus")
+def get_prometheus_metrics(request: Request, db: Session = Depends(get_db)):
+    """Prometheus exposition endpoint (supports PROMETHEUS_MULTIPROC_DIR)."""
+    from app.core.security import decode_access_token
+
+    provided_key = request.headers.get("X-Metrics-Key", "")
+    authorized = False
+    if settings.METRICS_API_KEY and provided_key == settings.METRICS_API_KEY:
+        authorized = True
+    elif settings.ENV.lower() != "production":
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer ") and decode_access_token(auth_header[7:]):
+            authorized = True
+    if not authorized:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Metrics auth required")
+
+    queue_depth = None
+    try:
+        queue_depth = get_queue_depth(db)
+    except Exception:
+        pass
+    pool = db_engine.pool
+    pool_stats: dict = {}
+    for attr in ("size", "checkedin", "checkedout", "overflow"):
+        fn = getattr(pool, attr, None)
+        if callable(fn):
+            try:
+                pool_stats[attr] = fn()
+            except Exception:
+                pass
+    payload, content_type = render_prometheus_metrics(queue_depth=queue_depth, pool_stats=pool_stats)
+    return Response(content=payload, media_type=content_type)
