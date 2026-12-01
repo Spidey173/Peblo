@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     RAG_HYBRID_ALPHA: float = 0.65
     RAG_RRF_K: int = 60
     RERANKER_ENABLED: bool = False
-    RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+    RERANKER_MODEL: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     RERANKER_CANDIDATES: int = 20
     CITATION_VERIFIER_MODE: str = "nli_heuristic"  # nli_heuristic | llm_judge
     INDEXING_WORKER_ENABLED: bool = True

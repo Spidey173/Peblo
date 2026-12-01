@@ -98,6 +98,16 @@ jobs:
           PYTHONPATH=. python evals/evaluate_rag.py --k 3
           PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_golden_set.json --k 3 --golden-gate
 
+      - name: Run Real FastEmbed Evaluation & Golden Gate
+        working-directory: backend
+        env:
+          ENV: test
+          EMBEDDING_PROVIDER: fastembed
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --k 3 --compare
+          PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_golden_set.json --k 3 --golden-gate --min-faithfulness 0.30 --min-context-precision 0.30
+
   test-and-build-frontend:
     name: Frontend Lint, Typecheck, Tests & Production Build
     runs-on: ubuntu-latest

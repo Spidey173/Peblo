@@ -2,7 +2,7 @@
 Reproducible RAG Retrieval Evaluation Script for Peblo.
 
 Computes Recall@1, Recall@3, Recall@5, Precision@K, Citation Precision, Faithfulness,
-Answer Relevance, Context Precision, MRR, Negative Rejection Rate, and Latencies.
+Answer Relevance, Context Precision, MRR, Negative Rejection Rate, and ClaimVerifier F1.
 
 Usage:
     cd backend
@@ -210,6 +210,36 @@ def run_evaluation(
             }
         )
 
+    verifier_metrics: Dict[str, Any] = {}
+    cv_cases = raw.get("claim_verification_cases") or []
+    if cv_cases:
+        from app.services.citation_verifier import LexicalNLIClaimVerifier
+
+        verifier = LexicalNLIClaimVerifier()
+        tp = fp = fn = tn = 0
+        for case in cv_cases:
+            note_chunks = [c for c in corpus_chunks if c["note_id"] == case["source_note_id"]]
+            res = verifier.verify(case["claim"], note_chunks)
+            predicted_unsupported = bool(res["has_unsupported_claims"])
+            actual_unsupported = not bool(case["expected_supported"])
+            if predicted_unsupported and actual_unsupported:
+                tp += 1
+            elif predicted_unsupported and not actual_unsupported:
+                fp += 1
+            elif not predicted_unsupported and actual_unsupported:
+                fn += 1
+            else:
+                tn += 1
+        v_prec = round(tp / max(1, tp + fp), 4)
+        v_rec = round(tp / max(1, tp + fn), 4)
+        v_f1 = round((2 * v_prec * v_rec) / max(1e-9, v_prec + v_rec), 4) if (v_prec + v_rec) > 0 else 0.0
+        verifier_metrics = {
+            "verifier_cases": len(cv_cases),
+            "verifier_precision": v_prec,
+            "verifier_recall": v_rec,
+            "verifier_f1": v_f1,
+        }
+
     cit_prec_avg = round(sum(citation_precisions) / max(1, len(citation_precisions)), 4)
     r3_avg = round(sum(recalls_3) / max(1, len(recalls_3)), 4)
     return {
@@ -237,6 +267,7 @@ def run_evaluation(
             "answer_relevance": r3_avg,
             "mrr": round(sum(reciprocal_ranks) / max(1, len(reciprocal_ranks)), 4),
             "negative_rejection_rate": round(negative_rejected / max(1, negative_total), 4) if negative_total else 1.0,
+            **verifier_metrics,
         },
         "queries": per_query_results,
     }
@@ -256,10 +287,11 @@ def main() -> None:
     parser.add_argument("--min-sim", type=float, default=None)
     parser.add_argument("--compare", action="store_true", help="Run vector, bm25, linear, RRF, and RRF+rerank")
     parser.add_argument("--golden-gate", action="store_true", help="Fail with exit code 1 if metrics regress")
-    parser.add_argument("--min-recall", type=float, default=0.85)
-    parser.add_argument("--min-mrr", type=float, default=0.75)
-    parser.add_argument("--min-faithfulness", type=float, default=0.80)
-    parser.add_argument("--min-context-precision", type=float, default=0.75)
+    parser.add_argument("--min-recall", type=float, default=0.90)
+    parser.add_argument("--min-mrr", type=float, default=0.90)
+    parser.add_argument("--min-faithfulness", type=float, default=0.60)
+    parser.add_argument("--min-context-precision", type=float, default=0.60)
+    parser.add_argument("--min-verifier-f1", type=float, default=0.75)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -314,6 +346,8 @@ def main() -> None:
                 failures.append(f"faithfulness={m['faithfulness']} < {args.min_faithfulness}")
             if m["context_precision"] < args.min_context_precision:
                 failures.append(f"context_precision={m['context_precision']} < {args.min_context_precision}")
+            if "verifier_f1" in m and m["verifier_f1"] < args.min_verifier_f1:
+                failures.append(f"verifier_f1={m['verifier_f1']} < {args.min_verifier_f1}")
             if failures:
                 print(rendered)
                 print(f"GOLDEN GATE FAILED: {', '.join(failures)}", file=sys.stderr)

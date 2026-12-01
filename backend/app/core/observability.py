@@ -117,6 +117,28 @@ def get_tracer(name: str = "peblo") -> trace.Tracer:
     return trace.get_tracer(name)
 
 
+def inject_traceparent() -> Optional[str]:
+    """Serialize the current active OTel span context as a W3C traceparent string."""
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    carrier: Dict[str, str] = {}
+    TraceContextTextMapPropagator().inject(carrier)
+    return carrier.get("traceparent")
+
+
+def extract_trace_link(traceparent: Optional[str]) -> Optional[trace.Link]:
+    """Build an OTel span Link pointing back to the originating request's traceparent."""
+    if not traceparent:
+        return None
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    ctx = TraceContextTextMapPropagator().extract({"traceparent": traceparent})
+    span_ctx = trace.get_current_span(ctx).get_span_context()
+    if span_ctx and span_ctx.is_valid:
+        return trace.Link(span_ctx)
+    return None
+
+
 def _current_trace_context() -> Dict[str, str]:
     span = trace.get_current_span()
     ctx = span.get_span_context() if span else None

@@ -281,3 +281,19 @@ def test_otel_trace_id_in_logs_and_prometheus_metrics():
     assert "text/plain" in ctype
     assert "peblo_outbox_queue_depth" in text_out
     assert "peblo_db_pool_connections" in text_out
+
+
+def test_outbox_trace_linking_roundtrip():
+    from app.core.observability import configure_otel, extract_trace_link, get_tracer, inject_traceparent
+
+    configure_otel()
+    tracer = get_tracer("peblo.test")
+    with tracer.start_as_current_span("originating-request") as req_span:
+        req_ctx = req_span.get_span_context()
+        tp = inject_traceparent()
+        assert tp is not None and tp.startswith("00-")
+
+    link = extract_trace_link(tp)
+    assert link is not None
+    assert link.context.trace_id == req_ctx.trace_id
+    assert link.context.span_id == req_ctx.span_id

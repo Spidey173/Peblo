@@ -10,7 +10,7 @@ from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.observability import metrics
+from app.core.observability import extract_trace_link, get_tracer, inject_traceparent, metrics
 from app.db.database import SessionLocal
 from app.models.embedding import NoteEmbedding
 from app.models.indexing_job import IndexingJob
@@ -59,6 +59,7 @@ def enqueue_indexing_job(
         max_attempts=settings.INDEXING_MAX_ATTEMPTS,
         next_run_at=now,
         lease_generation=0,
+        traceparent=inject_traceparent(),
     )
     db.add(job)
     metrics.inc("indexing.jobs_enqueued")
@@ -200,14 +201,27 @@ def execute_indexing_job(
     job: IndexingJob,
     expected_lease_token: Optional[str] = None,
 ) -> str:
-    """
-    Execute a claimed indexing job with strict lease fencing:
-    - Embedding generation runs outside DB locks.
-    - Vector persistence AND IndexingJob completion commit together in a SINGLE atomic
-      transaction after re-verifying both the IndexingJob lease_token and the Note version.
-    - If another worker reclaimed the job after lease expiry, raises LeaseLostError,
-      rolls back without touching vectors or job status, and returns 'lease_lost'.
-    """
+    """Execute a claimed indexing job with strict lease fencing and OTel trace linking."""
+    tracer = get_tracer("peblo.outbox")
+    link = extract_trace_link(getattr(job, "traceparent", None))
+    links = [link] if link is not None else []
+    with tracer.start_as_current_span(
+        "peblo.outbox.execute_job",
+        links=links,
+        attributes={
+            "peblo.note_id": job.note_id,
+            "peblo.job_id": job.id,
+            "peblo.target_version": job.target_version,
+        },
+    ):
+        return _execute_indexing_job_impl(db, job, expected_lease_token)
+
+
+def _execute_indexing_job_impl(
+    db: Session,
+    job: IndexingJob,
+    expected_lease_token: Optional[str] = None,
+) -> str:
     token = expected_lease_token if expected_lease_token is not None else job.lease_token
     now = datetime.now(timezone.utc)
     note = db.query(Note).filter(Note.id == job.note_id).first()
