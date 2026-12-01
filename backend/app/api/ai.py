@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.deps import AuthenticatedUser, get_current_user, get_current_user_detached
-from app.core.rate_limit import client_identifier, rate_limiter
+from app.core.rate_limit import rate_limiter
 from app.db.database import SessionLocal, get_db
 from app.models.embedding import NoteEmbedding
 from app.models.indexing_job import IndexingJob
@@ -78,7 +78,14 @@ async def generate_insights(
     request: Request,
     current_user: AuthenticatedUser = Depends(get_current_user_detached),
 ):
-    rate_limiter.check(client_identifier(request, f"ai:{current_user.id}"), settings.AI_RATE_LIMIT_PER_MINUTE)
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="ai:generate",
+        ip_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        user_id=current_user.id,
+        user_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        category="ai",
+    )
 
     def _load_note(db: Session) -> Optional[NoteSnapshot]:
         note = db.query(Note).filter(Note.id == payload.note_id, Note.user_id == current_user.id).first()
@@ -152,7 +159,14 @@ async def stream_synthesis(
       BEFORE returning StreamingResponse (zero pool exhaustion under concurrent streams).
     - Cancels upstream Groq stream immediately on client disconnect.
     """
-    rate_limiter.check(client_identifier(request, f"ai:{current_user.id}"), settings.AI_RATE_LIMIT_PER_MINUTE)
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="ai:stream",
+        ip_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        user_id=current_user.id,
+        user_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        category="ai",
+    )
 
     def _load_note(db: Session) -> Optional[NoteSnapshot]:
         note = db.query(Note).filter(Note.id == payload.note_id, Note.user_id == current_user.id).first()
@@ -196,7 +210,14 @@ async def ask_vault(
     - Runs pgvector + BM25 retrieval in a short-lived thread-offloaded DB session.
     - Releases the DB connection BEFORE calling the upstream LLM API.
     """
-    rate_limiter.check(client_identifier(request, f"ai:{current_user.id}"), settings.AI_RATE_LIMIT_PER_MINUTE)
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="ai:ask_vault",
+        ip_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        user_id=current_user.id,
+        user_limit=settings.AI_RATE_LIMIT_PER_MINUTE,
+        category="ai",
+    )
     if not payload.query or not payload.query.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Query cannot be empty")
 
@@ -302,6 +323,13 @@ def trigger_reindex(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    rate_limiter.check(client_identifier(request, f"ai:reindex:{current_user.id}"), 5)
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="ai:reindex",
+        ip_limit=5,
+        user_id=current_user.id,
+        user_limit=5,
+        category="write",
+    )
     count = enqueue_reindex_for_user(db, current_user.id)
     return ReindexResponse(enqueued_notes=count, embedding_model=settings.EMBEDDING_MODEL)

@@ -5,10 +5,12 @@ from typing import List
 class Settings(BaseSettings):
     SECRET_KEY: str = "dev-secret-key-change-in-production"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15  # Short-lived in-memory access token
 
     DATABASE_URL: str = "postgresql+psycopg://peblo:peblo@localhost:5432/peblo"
     DIRECT_URL: str = ""
+    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_TIMEOUT_SECONDS: float = 0.5
 
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "qwen/qwen3.8-27b"
@@ -18,6 +20,10 @@ class Settings(BaseSettings):
     ENV: str = "development"
     LOG_LEVEL: str = "INFO"
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REFRESH_COOKIE_NAME: str = "peblo_refresh_token"
+    CSRF_COOKIE_NAME: str = "peblo_csrf_token"
+    CSRF_HEADER_NAME: str = "X-CSRF-Token"
+    COOKIE_SECURE: bool | None = None
     EMBEDDING_PROVIDER: str = "fastembed"
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIMENSIONS: int = 384
@@ -36,6 +42,13 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20
     AI_RATE_LIMIT_PER_MINUTE: int = 30
+    READ_RATE_LIMIT_PER_MINUTE: int = 120
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.ENV.lower() == "production"
 
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

@@ -3,6 +3,7 @@ import logging
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -18,7 +19,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import settings  # noqa: E402
 from app.core.observability import MetricsRegistry, StructuredJsonFormatter  # noqa: E402
-from app.core.rate_limit import SlidingWindowRateLimiter  # noqa: E402
+from app.core.rate_limit import RedisSlidingWindowRateLimiter  # noqa: E402
 from app.core.security import (  # noqa: E402
     create_access_token,
     decode_access_token,
@@ -139,17 +140,51 @@ def test_structured_log_redaction_and_metrics():
     assert snap["latencies"]["rag.retrieval"]["count"] == 1
 
 
-def test_sliding_window_rate_limiter():
+def test_redis_sliding_window_rate_limiter_and_concurrency():
     orig = settings.RATE_LIMIT_ENABLED
     settings.RATE_LIMIT_ENABLED = True
+    limiter = RedisSlidingWindowRateLimiter(key_prefix="peblo:test_rl:")
+    limiter.reset()
     try:
-        limiter = SlidingWindowRateLimiter()
-        limiter.check("client-1", limit=2, window_seconds=60)
-        limiter.check("client-1", limit=2, window_seconds=60)
+        limiter.check("client-1", limit=2, window_seconds=60, category="read")
+        limiter.check("client-1", limit=2, window_seconds=60, category="read")
         with pytest.raises(HTTPException) as exc_info:
-            limiter.check("client-1", limit=2, window_seconds=60)
+            limiter.check("client-1", limit=2, window_seconds=60, category="read")
         assert exc_info.value.status_code == 429
+
+        # Concurrency test: 10 threads race for 5 slots -> exactly 5 succeed, 5 get 429
+        def _hit(_idx: int) -> int:
+            try:
+                limiter.check("concurrent-client", limit=5, window_seconds=60, category="auth")
+                return 200
+            except HTTPException as exc:
+                return exc.status_code
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            results = list(pool.map(_hit, range(10)))
+
+        assert results.count(200) == 5
+        assert results.count(429) == 5
     finally:
+        limiter.reset()
+        limiter.reset_client()
+        settings.RATE_LIMIT_ENABLED = orig
+
+
+def test_redis_rate_limiter_fallback_when_down():
+    orig = settings.RATE_LIMIT_ENABLED
+    settings.RATE_LIMIT_ENABLED = True
+    down_limiter = RedisSlidingWindowRateLimiter(redis_url="redis://127.0.0.1:1/0", key_prefix="peblo:down:")
+    try:
+        # Read category fails OPEN when Redis is unreachable
+        down_limiter.check("read-client", limit=1, window_seconds=60, category="read")
+
+        # Auth category fails CLOSED (503) when Redis is unreachable
+        with pytest.raises(HTTPException) as exc_info:
+            down_limiter.check("auth-client", limit=1, window_seconds=60, category="auth")
+        assert exc_info.value.status_code == 503
+    finally:
+        down_limiter.reset_client()
         settings.RATE_LIMIT_ENABLED = orig
 
 

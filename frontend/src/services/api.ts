@@ -19,9 +19,40 @@ import type {
 const BASE_URL = import.meta.env.VITE_API_URL || ''
 const AUTH_CHANNEL_NAME = 'peblo_auth_sync'
 const REFRESH_LOCK_NAME = 'peblo_auth_refresh_lock'
+const CSRF_COOKIE_NAME = 'peblo_csrf_token'
+
+// Access token is stored strictly in memory (never localStorage/sessionStorage).
+// Refresh token is stored in an HttpOnly, SameSite=Strict cookie managed by the server.
+let inMemoryAccessToken: string | null = null
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token
+}
+
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken
+}
+
+export function clearAuthMemory(): void {
+  inMemoryAccessToken = null
+}
+
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null
+  const prefix = `${CSRF_COOKIE_NAME}=`
+  const parts = document.cookie.split(';')
+  for (const part of parts) {
+    const trimmed = part.trim()
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length))
+    }
+  }
+  return null
+}
 
 export const apiClient = axios.create({
   baseURL: BASE_URL,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -30,7 +61,7 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
 }
 
 type AuthSyncMessage =
-  | { type: 'TOKEN_REFRESHED'; access_token: string; refresh_token?: string | null }
+  | { type: 'TOKEN_REFRESHED'; access_token: string }
   | { type: 'AUTH_CLEARED' }
 
 const authChannel: BroadcastChannel | null =
@@ -41,16 +72,16 @@ if (authChannel) {
     const msg = event.data
     if (!msg) return
     if (msg.type === 'TOKEN_REFRESHED') {
-      localStorage.setItem('peblo_token', msg.access_token)
-      if (msg.refresh_token) {
-        localStorage.setItem('peblo_refresh_token', msg.refresh_token)
-      }
+      inMemoryAccessToken = msg.access_token
     } else if (msg.type === 'AUTH_CLEARED') {
-      localStorage.removeItem('peblo_token')
-      localStorage.removeItem('peblo_refresh_token')
-      localStorage.removeItem('peblo_user')
+      inMemoryAccessToken = null
     }
   }
+}
+
+export function broadcastAuthCleared(): void {
+  inMemoryAccessToken = null
+  authChannel?.postMessage({ type: 'AUTH_CLEARED' } satisfies AuthSyncMessage)
 }
 
 let inTabRefreshPromise: Promise<string | null> | null = null
@@ -64,13 +95,12 @@ async function runWithCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Coordinates refresh-token rotation across simultaneous requests AND multiple browser tabs:
+ * Coordinates HttpOnly-cookie refresh-token rotation across simultaneous requests AND tabs:
  * 1. Deduplicates concurrent 401s within the same tab via `inTabRefreshPromise`.
  * 2. Acquires a cross-tab Web Lock (`navigator.locks`) when supported.
- * 3. Re-reads `peblo_token` inside the lock; if another tab already rotated the token while
- *    we waited, reuses the fresh access token WITHOUT issuing a duplicate `/api/auth/refresh`
- *    (preserving strict server-side token-family reuse detection).
- * 4. Broadcasts refreshed tokens to sibling tabs via `BroadcastChannel`.
+ * 3. Re-checks `inMemoryAccessToken` inside the lock; if a sibling tab already rotated and
+ *    broadcasted a newer token while we waited, reuses it WITHOUT calling `/api/auth/refresh`.
+ * 4. Sends the double-submit `X-CSRF-Token` header with `withCredentials: true`.
  */
 export async function tryRefreshAccessToken(failedAccessToken?: string | null): Promise<string | null> {
   if (inTabRefreshPromise) {
@@ -78,35 +108,34 @@ export async function tryRefreshAccessToken(failedAccessToken?: string | null): 
   }
 
   inTabRefreshPromise = runWithCrossTabLock(async () => {
-    // Double-check if another tab already rotated the access token while we waited for the lock
-    const currentAccess = localStorage.getItem('peblo_token')
-    if (failedAccessToken && currentAccess && currentAccess !== failedAccessToken) {
-      return currentAccess
+    if (failedAccessToken && inMemoryAccessToken && inMemoryAccessToken !== failedAccessToken) {
+      return inMemoryAccessToken
     }
 
-    const refreshToken = localStorage.getItem('peblo_refresh_token')
-    if (!refreshToken) return null
+    const csrfToken = getCsrfToken()
+    if (!csrfToken) {
+      // No CSRF cookie means no active cookie session
+      return null
+    }
 
     try {
-      const res = await axios.post<TokenResponse>(`${BASE_URL}/api/auth/refresh`, {
-        refresh_token: refreshToken,
-      })
-      const { access_token, refresh_token, user } = res.data
-      localStorage.setItem('peblo_token', access_token)
-      if (refresh_token) {
-        localStorage.setItem('peblo_refresh_token', refresh_token)
-      }
-      localStorage.setItem('peblo_user', JSON.stringify(user))
+      const res = await axios.post<TokenResponse>(
+        `${BASE_URL}/api/auth/refresh`,
+        {},
+        {
+          withCredentials: true,
+          headers: { 'X-CSRF-Token': csrfToken },
+        }
+      )
+      const { access_token } = res.data
+      inMemoryAccessToken = access_token
       authChannel?.postMessage({
         type: 'TOKEN_REFRESHED',
         access_token,
-        refresh_token,
       } satisfies AuthSyncMessage)
       return access_token
     } catch {
-      localStorage.removeItem('peblo_token')
-      localStorage.removeItem('peblo_refresh_token')
-      localStorage.removeItem('peblo_user')
+      inMemoryAccessToken = null
       authChannel?.postMessage({ type: 'AUTH_CLEARED' } satisfies AuthSyncMessage)
       return null
     }
@@ -117,10 +146,11 @@ export async function tryRefreshAccessToken(failedAccessToken?: string | null): 
   return inTabRefreshPromise
 }
 
-// Inject access token on every request
+// Inject in-memory access token on every request
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('peblo_token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  if (inMemoryAccessToken) {
+    config.headers.Authorization = `Bearer ${inMemoryAccessToken}`
+  }
   return config
 })
 
@@ -145,9 +175,7 @@ apiClient.interceptors.response.use(
           return apiClient(originalConfig)
         }
       }
-      localStorage.removeItem('peblo_token')
-      localStorage.removeItem('peblo_refresh_token')
-      localStorage.removeItem('peblo_user')
+      inMemoryAccessToken = null
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
         window.location.href = '/login'
       }
@@ -161,10 +189,24 @@ export const authApi = {
     apiClient.post<TokenResponse>('/api/auth/signup', data).then((r) => r.data),
   login: (data: { email: string; password: string }) =>
     apiClient.post<TokenResponse>('/api/auth/login', data).then((r) => r.data),
-  refresh: (refresh_token: string) =>
-    apiClient.post<TokenResponse>('/api/auth/refresh', { refresh_token }).then((r) => r.data),
-  logout: (refresh_token: string) =>
-    apiClient.post('/api/auth/logout', { refresh_token }),
+  refresh: () => {
+    const csrf = getCsrfToken()
+    return apiClient
+      .post<TokenResponse>(
+        '/api/auth/refresh',
+        {},
+        { headers: csrf ? { 'X-CSRF-Token': csrf } : {} }
+      )
+      .then((r) => r.data)
+  },
+  logout: () => {
+    const csrf = getCsrfToken()
+    return apiClient.post(
+      '/api/auth/logout',
+      {},
+      { headers: csrf ? { 'X-CSRF-Token': csrf } : {} }
+    )
+  },
   me: () => apiClient.get<User>('/api/auth/me').then((r) => r.data),
 }
 
@@ -220,9 +262,10 @@ export const aiApi = {
     }
 
     try {
-      const token = localStorage.getItem('peblo_token')
+      const token = inMemoryAccessToken
       const response = await fetch(`${BASE_URL}/api/ai/stream`, {
         method: 'POST',
+        credentials: 'include',
         signal,
         headers: {
           'Content-Type': 'application/json',

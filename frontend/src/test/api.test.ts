@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axios from 'axios'
-import { aiApi, tryRefreshAccessToken } from '@/services/api'
+import {
+  aiApi,
+  clearAuthMemory,
+  getAccessToken,
+  setAccessToken,
+  tryRefreshAccessToken,
+} from '@/services/api'
 
 describe('aiApi.stream SSE handling', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    localStorage.clear()
+    clearAuthMemory()
   })
 
   it('streams tokens in order and invokes onDone exactly once', async () => {
@@ -64,22 +70,29 @@ describe('aiApi.stream SSE handling', () => {
   })
 })
 
-describe('tryRefreshAccessToken concurrency & cross-tab coordination', () => {
+describe('tryRefreshAccessToken concurrency & cookie/CSRF coordination', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    localStorage.clear()
+    clearAuthMemory()
+    document.cookie = 'peblo_csrf_token=csrf-test-123; path=/'
   })
 
-  it('deduplicates simultaneous refresh calls into a single /api/auth/refresh request', async () => {
-    localStorage.setItem('peblo_token', 'old-access')
-    localStorage.setItem('peblo_refresh_token', 'rt-1')
+  it('deduplicates simultaneous refresh calls into a single /api/auth/refresh request with CSRF header', async () => {
+    setAccessToken('old-access')
 
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValue({
       data: {
         access_token: 'new-access-2',
-        refresh_token: 'rt-2',
         token_type: 'bearer',
-        user: { id: 'u1', email: 'a@b.com', username: 'u1', full_name: null, avatar_color: '#fff', is_active: true, created_at: '2026-12-01' },
+        user: {
+          id: 'u1',
+          email: 'a@b.com',
+          username: 'u1',
+          full_name: null,
+          avatar_color: '#fff',
+          is_active: true,
+          created_at: '2026-12-01',
+        },
       },
     })
 
@@ -90,16 +103,22 @@ describe('tryRefreshAccessToken concurrency & cross-tab coordination', () => {
     ])
 
     expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy).toHaveBeenCalledWith(
+      '/api/auth/refresh',
+      {},
+      expect.objectContaining({
+        withCredentials: true,
+        headers: { 'X-CSRF-Token': 'csrf-test-123' },
+      })
+    )
     expect(t1).toBe('new-access-2')
     expect(t2).toBe('new-access-2')
     expect(t3).toBe('new-access-2')
-    expect(localStorage.getItem('peblo_refresh_token')).toBe('rt-2')
+    expect(getAccessToken()).toBe('new-access-2')
   })
 
   it('reuses a token already rotated by a sibling tab without calling /api/auth/refresh', async () => {
-    // Sibling tab already updated peblo_token to fresh-access-from-tab-1
-    localStorage.setItem('peblo_token', 'fresh-access-from-tab-1')
-    localStorage.setItem('peblo_refresh_token', 'rt-2')
+    setAccessToken('fresh-access-from-tab-1')
 
     const postSpy = vi.spyOn(axios, 'post')
     const result = await tryRefreshAccessToken('stale-access-from-tab-2')
@@ -108,15 +127,13 @@ describe('tryRefreshAccessToken concurrency & cross-tab coordination', () => {
     expect(result).toBe('fresh-access-from-tab-1')
   })
 
-  it('clears tokens cleanly when refresh fails', async () => {
-    localStorage.setItem('peblo_token', 'old-access')
-    localStorage.setItem('peblo_refresh_token', 'revoked-rt')
+  it('clears in-memory access token cleanly when refresh fails', async () => {
+    setAccessToken('old-access')
 
     vi.spyOn(axios, 'post').mockRejectedValue(new Error('401 Unauthorized'))
     const result = await tryRefreshAccessToken('old-access')
 
     expect(result).toBeNull()
-    expect(localStorage.getItem('peblo_token')).toBeNull()
-    expect(localStorage.getItem('peblo_refresh_token')).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 })

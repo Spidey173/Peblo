@@ -3,11 +3,13 @@ import secrets
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import desc, or_, update
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import settings
 from app.core.deps import get_current_user
+from app.core.rate_limit import rate_limiter
 from app.db.database import get_db
 from app.models.indexing_job import IndexingJob
 from app.models.note import Note
@@ -38,6 +40,7 @@ def _get_note_or_404(note_id: str, user_id: str, db: Session) -> Note:
 
 @router.get("", response_model=List[NoteListOut])
 def list_notes(
+    request: Request,
     response: Response,
     search: Optional[str] = Query(None),
     tag_id: Optional[str] = Query(None),
@@ -48,6 +51,14 @@ def list_notes(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    rate_limiter.check_ip_and_user(
+        request,
+        scope="notes:list",
+        ip_limit=settings.READ_RATE_LIMIT_PER_MINUTE,
+        user_id=current_user.id,
+        user_limit=settings.READ_RATE_LIMIT_PER_MINUTE,
+        category="read",
+    )
     query = (
         db.query(Note)
         .options(joinedload(Note.tags), joinedload(Note.ai_generation))

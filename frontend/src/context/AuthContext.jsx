@@ -1,5 +1,11 @@
-import { createContext, useContext, useState, useCallback } from 'react'
-import { authApi } from '@/services/api'
+import { createContext, useContext, useState, useCallback, useEffect } from 'react'
+import {
+  authApi,
+  broadcastAuthCleared,
+  clearAuthMemory,
+  setAccessToken,
+  tryRefreshAccessToken,
+} from '@/services/api'
 
 const AuthContext = createContext(null)
 
@@ -11,22 +17,34 @@ function extractAuthError(err, fallback) {
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      const stored = localStorage.getItem('peblo_user')
-      return stored ? JSON.parse(stored) : null
-    } catch {
-      return null
-    }
-  })
+  const [user, setUser] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [isInitializing, setIsInitializing] = useState(true)
 
-  const persistUser = useCallback((userData, accessToken, refreshToken) => {
-    localStorage.setItem('peblo_token', accessToken)
-    if (refreshToken) {
-      localStorage.setItem('peblo_refresh_token', refreshToken)
+  // Hydrate session on boot via HttpOnly refresh cookie -> in-memory access token
+  useEffect(() => {
+    let mounted = true
+    async function bootstrapSession() {
+      try {
+        const token = await tryRefreshAccessToken()
+        if (token && mounted) {
+          const me = await authApi.me()
+          if (mounted) setUser(me)
+        }
+      } catch {
+        clearAuthMemory()
+      } finally {
+        if (mounted) setIsInitializing(false)
+      }
     }
-    localStorage.setItem('peblo_user', JSON.stringify(userData))
+    bootstrapSession()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  const persistSession = useCallback((userData, accessToken) => {
+    setAccessToken(accessToken)
     setUser(userData)
   }, [])
 
@@ -34,14 +52,14 @@ export function AuthProvider({ children }) {
     setIsLoading(true)
     try {
       const data = await requestFn()
-      persistUser(data.user, data.access_token, data.refresh_token)
+      persistSession(data.user, data.access_token)
       return { success: true }
     } catch (err) {
       return { success: false, error: extractAuthError(err, fallbackError) }
     } finally {
       setIsLoading(false)
     }
-  }, [persistUser])
+  }, [persistSession])
 
   const login = useCallback(
     (email, password) => authenticate(() => authApi.login({ email, password }), 'Login failed'),
@@ -54,17 +72,12 @@ export function AuthProvider({ children }) {
   )
 
   const logout = useCallback(async () => {
-    const refreshToken = localStorage.getItem('peblo_refresh_token')
-    if (refreshToken) {
-      try {
-        await authApi.logout(refreshToken)
-      } catch {
-        // Best-effort server-side revocation
-      }
+    try {
+      await authApi.logout()
+    } catch {
+      // Best-effort server-side cookie & family revocation
     }
-    localStorage.removeItem('peblo_token')
-    localStorage.removeItem('peblo_refresh_token')
-    localStorage.removeItem('peblo_user')
+    broadcastAuthCleared()
     setUser(null)
     window.location.href = '/login'
   }, [])
@@ -73,14 +86,24 @@ export function AuthProvider({ children }) {
     try {
       const data = await authApi.me()
       setUser(data)
-      localStorage.setItem('peblo_user', JSON.stringify(data))
     } catch {
       void logout()
     }
   }, [logout])
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, signup, logout, refreshUser, isAuthenticated: !!user }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        isInitializing,
+        login,
+        signup,
+        logout,
+        refreshUser,
+        isAuthenticated: !!user,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -5,6 +6,23 @@ import jwt
 from app.core.config import settings
 from app.core.rate_limit import rate_limiter
 from app.core.security import get_password_hash, verify_password
+
+
+def _assert_auth_cookies(resp) -> tuple[str, str]:
+    """Assert HttpOnly + SameSite=Strict refresh cookie and CSRF cookie are set."""
+    set_cookies = resp.headers.get_list("set-cookie")
+    refresh_header = next((c for c in set_cookies if f"{settings.REFRESH_COOKIE_NAME}=" in c), "")
+    csrf_header = next((c for c in set_cookies if f"{settings.CSRF_COOKIE_NAME}=" in c), "")
+    assert refresh_header, "Expected HttpOnly refresh token cookie"
+    assert "httponly" in refresh_header.lower()
+    assert "samesite=strict" in refresh_header.lower()
+    assert csrf_header, "Expected CSRF double-submit cookie"
+    assert "samesite=strict" in csrf_header.lower()
+
+    rt = resp.cookies.get(settings.REFRESH_COOKIE_NAME)
+    csrf = resp.cookies.get(settings.CSRF_COOKIE_NAME)
+    assert rt and csrf
+    return rt, csrf
 
 
 def test_signup_success(client):
@@ -18,10 +36,11 @@ def test_signup_success(client):
     assert resp.status_code == 201
     data = resp.json()
     assert "access_token" in data
-    assert "refresh_token" in data and data["refresh_token"]
+    assert data.get("refresh_token") is None
     assert data["token_type"] == "bearer"
     assert data["user"]["email"] == "brandnew@peblo.app"
     assert data["user"]["username"] == "newuser"
+    _assert_auth_cookies(resp)
 
 
 def test_signup_duplicate_email_case_insensitive(client):
@@ -85,22 +104,32 @@ def test_login_success_and_refresh_rotation_and_reuse_detection(client):
         json={"email": "LOGIN@peblo.app", "password": "SecurePassword123!"},
     )
     assert login_resp.status_code == 200
-    rt1 = login_resp.json()["refresh_token"]
-    assert rt1
+    assert login_resp.json().get("refresh_token") is None
+    rt1, csrf1 = _assert_auth_cookies(login_resp)
 
-    # Rotate refresh token
-    ref_resp = client.post("/api/auth/refresh", json={"refresh_token": rt1})
+    # Missing or mismatched CSRF header must be rejected with 403
+    no_csrf = client.post("/api/auth/refresh")
+    assert no_csrf.status_code == 403
+    bad_csrf = client.post("/api/auth/refresh", headers={settings.CSRF_HEADER_NAME: "wrong-csrf"})
+    assert bad_csrf.status_code == 403
+
+    # Valid cookie + CSRF rotates refresh token
+    ref_resp = client.post("/api/auth/refresh", headers={settings.CSRF_HEADER_NAME: csrf1})
     assert ref_resp.status_code == 200
-    rt2 = ref_resp.json()["refresh_token"]
-    assert rt2 and rt2 != rt1
+    rt2, csrf2 = _assert_auth_cookies(ref_resp)
+    assert rt2 != rt1
 
     # Replay revoked rt1 -> reuse detection revokes entire family (including rt2!)
-    replay_resp = client.post("/api/auth/refresh", json={"refresh_token": rt1})
+    client.cookies.set(settings.REFRESH_COOKIE_NAME, rt1)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, csrf2)
+    replay_resp = client.post("/api/auth/refresh", headers={settings.CSRF_HEADER_NAME: csrf2})
     assert replay_resp.status_code == 401
     assert "reuse detected" in replay_resp.json()["detail"].lower()
 
     # Subsequent use of rt2 must also be rejected
-    rt2_resp = client.post("/api/auth/refresh", json={"refresh_token": rt2})
+    client.cookies.set(settings.REFRESH_COOKIE_NAME, rt2)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, csrf2)
+    rt2_resp = client.post("/api/auth/refresh", headers={settings.CSRF_HEADER_NAME: csrf2})
     assert rt2_resp.status_code == 401
 
 
@@ -111,17 +140,41 @@ def test_logout_revokes_refresh_token(client):
     )
     assert resp.status_code == 201
     access = resp.json()["access_token"]
-    refresh = resp.json()["refresh_token"]
+    rt1, csrf1 = _assert_auth_cookies(resp)
 
     out_resp = client.post(
         "/api/auth/logout",
-        json={"refresh_token": refresh},
-        headers={"Authorization": f"Bearer {access}"},
+        headers={"Authorization": f"Bearer {access}", settings.CSRF_HEADER_NAME: csrf1},
     )
     assert out_resp.status_code == 204
 
-    ref_resp = client.post("/api/auth/refresh", json={"refresh_token": refresh})
+    # Re-presenting the logged-out refresh token must fail
+    client.cookies.set(settings.REFRESH_COOKIE_NAME, rt1)
+    client.cookies.set(settings.CSRF_COOKIE_NAME, csrf1)
+    ref_resp = client.post("/api/auth/refresh", headers={settings.CSRF_HEADER_NAME: csrf1})
     assert ref_resp.status_code == 401
+
+
+def test_concurrent_refresh_rotation_only_one_succeeds(client):
+    resp = client.post(
+        "/api/auth/signup",
+        json={"email": "race@peblo.app", "username": "raceuser", "password": "Password123!"},
+    )
+    assert resp.status_code == 201
+    rt1, csrf1 = _assert_auth_cookies(resp)
+
+    def _do_refresh():
+        return client.post(
+            "/api/auth/refresh",
+            cookies={settings.REFRESH_COOKIE_NAME: rt1, settings.CSRF_COOKIE_NAME: csrf1},
+            headers={settings.CSRF_HEADER_NAME: csrf1},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        statuses = list(pool.map(lambda _: _do_refresh(), range(4)))
+
+    assert statuses.count(200) == 1
+    assert all(code in (200, 401) for code in statuses)
 
 
 def test_login_wrong_password(client):

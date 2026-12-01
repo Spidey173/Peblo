@@ -25,6 +25,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout Code
@@ -74,10 +83,11 @@ jobs:
           SECRET_KEY: ci-test-secret-key-32-chars-long
           DATABASE_URL: postgresql+psycopg://peblo:peblo@localhost:5432/peblo
           TEST_DATABASE_URL: postgresql+psycopg://peblo:peblo@localhost:5432/peblo
+          REDIS_URL: redis://localhost:6379/0
           EMBEDDING_PROVIDER: test_deterministic
           GROQ_API_KEY: mock_key_for_ci
         run: |
-          PYTHONPATH=. pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=70
+          PYTHONPATH=. pytest tests/ -v --tb=short --cov=app --cov-report=term-missing --cov-fail-under=84
 
       - name: Run Reproducible RAG Retrieval Evaluation
         working-directory: backend

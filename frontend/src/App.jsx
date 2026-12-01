@@ -11,12 +11,14 @@ import PublicNotePage from '@/pages/PublicNotePage'
 import ArchivedPage from '@/pages/ArchivedPage'
 
 function ProtectedRoute({ children }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isInitializing } = useAuth()
+  if (isInitializing) return null
   return isAuthenticated ? children : <Navigate to="/login" replace />
 }
 
 function GuestRoute({ children }) {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isInitializing } = useAuth()
+  if (isInitializing) return null
   return !isAuthenticated ? children : <Navigate to="/notes" replace />
 }
 
@@ -33,6 +35,7 @@ export default function App() {
           <Route path="/share/:token" element={<PublicNotePage />} />
 
           {/* Protected app routes */}
+          <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/notes" replace />} />
             <Route path="notes" element={<NotesPage />} />
