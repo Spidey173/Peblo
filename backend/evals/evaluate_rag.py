@@ -1,12 +1,13 @@
 """
 Reproducible RAG Retrieval Evaluation Script for Peblo.
 
-Computes Recall@1, Recall@3, Recall@5, Precision@K, MRR, Negative Rejection Rate,
-Embedding Latency, and Retrieval Latency across modes (hybrid, vector, bm25).
+Computes Recall@1, Recall@3, Recall@5, Precision@K, Citation Precision, MRR,
+Negative Rejection Rate, Embedding Latency, and Retrieval Latency across modes
+(hybrid_rrf, hybrid_linear, vector, bm25), with optional cross-encoder reranking.
 
 Usage:
     cd backend
-    EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --mode hybrid
+    EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --mode hybrid --fusion rrf
     EMBEDDING_PROVIDER=fastembed PYTHONPATH=. python evals/evaluate_rag.py --dataset evals/rag_adversarial_dataset.json --compare
 """
 
@@ -27,9 +28,11 @@ from app.services.chunking import (  # noqa: E402
     bm25_score,
     chunk_markdown_with_metadata,
     cosine_similarity,
+    reciprocal_rank_fusion,
     tokenize_text,
 )
 from app.services.embedding_service import get_embedding_provider  # noqa: E402
+from app.services.reranker import CrossEncoderReranker  # noqa: E402
 
 
 def run_evaluation(
@@ -38,9 +41,12 @@ def run_evaluation(
     alpha: float = 0.65,
     min_similarity: float = 0.25,
     mode: str = "hybrid",  # hybrid | vector | bm25
+    fusion: str = "rrf",  # rrf | linear
+    rerank: bool = False,
 ) -> Dict[str, Any]:
     raw = json.loads(dataset_path.read_text(encoding="utf-8"))
     provider = get_embedding_provider()
+    reranker = CrossEncoderReranker() if rerank else None
 
     index_start = time.perf_counter()
     corpus_chunks: List[Dict[str, Any]] = []
@@ -49,9 +55,11 @@ def run_evaluation(
         for idx, ch in enumerate(chunk_markdown_with_metadata(full_text)):
             corpus_chunks.append(
                 {
+                    "chunk_id": f"{note['id']}:{idx}",
                     "note_id": note["id"],
                     "title": note["title"],
                     "chunk_index": idx,
+                    "chunk_text": ch.text,
                     "text": ch.text,
                     "heading_path": ch.heading_path,
                     "tokens": re.findall(r"\w+", ch.text.lower()),
@@ -69,6 +77,7 @@ def run_evaluation(
     recalls_3: List[float] = []
     recalls_5: List[float] = []
     precisions_k: List[float] = []
+    citation_precisions: List[float] = []
     reciprocal_ranks: List[float] = []
     embed_latencies: List[float] = []
     retrieval_latencies: List[float] = []
@@ -87,11 +96,23 @@ def run_evaluation(
         raw_bm25 = [bm25_score(q_tokens, c["tokens"], avg_len) for c in corpus_chunks]
         max_bm25 = max(raw_bm25) if raw_bm25 else 0.0
 
-        scored = []
+        vec_pairs = []
+        fts_pairs = []
         for chunk, b_raw in zip(corpus_chunks, raw_bm25):
             v_sim = max(0.0, cosine_similarity(q_vec, chunk["vector"]))
             norm_b = (b_raw / max_bm25) if max_bm25 > 0 else 0.0
+            vec_pairs.append((chunk, v_sim, b_raw, norm_b))
+            if b_raw >= 1.0:
+                fts_pairs.append((chunk, v_sim, b_raw, norm_b))
 
+        vec_pairs.sort(key=lambda x: x[1], reverse=True)
+        fts_pairs.sort(key=lambda x: x[2], reverse=True)
+        vec_ranked_ids = [c["chunk_id"] for c, _, _, _ in vec_pairs[: max(k * 4, 25)]]
+        fts_ranked_ids = [c["chunk_id"] for c, _, _, _ in fts_pairs[: max(k * 4, 25)]]
+        rrf_map = reciprocal_rank_fusion(vec_ranked_ids, fts_ranked_ids, k=settings.RAG_RRF_K)
+
+        scored = []
+        for chunk, v_sim, b_raw, norm_b in vec_pairs:
             if mode == "vector":
                 if v_sim < min_similarity:
                     continue
@@ -103,18 +124,31 @@ def run_evaluation(
             else:
                 if v_sim < min_similarity and (b_raw < 1.0 or norm_b < 0.35):
                     continue
-                final = alpha * v_sim + (1.0 - alpha) * norm_b
+                if fusion == "rrf":
+                    final = rrf_map.get(chunk["chunk_id"], 0.0)
+                    if final <= 0.0:
+                        continue
+                else:
+                    final = alpha * v_sim + (1.0 - alpha) * norm_b
 
             scored.append(
                 {
+                    "chunk_id": chunk["chunk_id"],
                     "note_id": chunk["note_id"],
-                    "score": round(final, 4),
+                    "title": chunk["title"],
+                    "heading_path": chunk["heading_path"],
+                    "chunk_text": chunk["chunk_text"],
+                    "score": round(final, 6),
                     "vector_similarity": round(v_sim, 4),
                     "lexical_score": round(norm_b, 4),
                 }
             )
 
         scored.sort(key=lambda x: x["score"], reverse=True)
+        if reranker is not None and scored:
+            scored = reranker.rerank(q["query"], scored[: settings.RERANKER_CANDIDATES], top_k=len(scored))
+
+        ranked_chunks = scored[:k]
         ranked_notes: List[str] = []
         for item in scored:
             if item["note_id"] not in ranked_notes:
@@ -148,6 +182,8 @@ def run_evaluation(
         r5 = len([n for n in ranked_notes[:5] if n in expected]) / len(expected)
         hits_k = [n for n in ranked_notes[:k] if n in expected]
         pk = len(hits_k) / max(1, len(ranked_notes[:k])) if ranked_notes[:k] else 0.0
+        cit_hits = [c for c in ranked_chunks if c["note_id"] in expected]
+        cit_prec = len(cit_hits) / max(1, len(ranked_chunks)) if ranked_chunks else 0.0
 
         rr = 0.0
         for rank, nid in enumerate(ranked_notes[:5], start=1):
@@ -159,6 +195,7 @@ def run_evaluation(
         recalls_3.append(r3)
         recalls_5.append(r5)
         precisions_k.append(pk)
+        citation_precisions.append(cit_prec)
         reciprocal_ranks.append(rr)
         per_query_results.append(
             {
@@ -168,6 +205,7 @@ def run_evaluation(
                 "retrieved": ranked_notes[:k],
                 "recall_at_1": round(r1, 4),
                 "recall_at_3": round(r3, 4),
+                "citation_precision": round(cit_prec, 4),
                 "reciprocal_rank": round(rr, 4),
                 "latency_ms": q_ms,
             }
@@ -178,6 +216,8 @@ def run_evaluation(
         "model": provider.model_name,
         "is_semantic": provider.is_semantic,
         "mode": mode,
+        "fusion": fusion,
+        "rerank": rerank,
         "k": k,
         "min_similarity": min_similarity,
         "corpus_notes": len(raw["notes"]),
@@ -190,6 +230,7 @@ def run_evaluation(
             "recall_at_3": round(sum(recalls_3) / max(1, len(recalls_3)), 4),
             "recall_at_5": round(sum(recalls_5) / max(1, len(recalls_5)), 4),
             f"precision_at_{k}": round(sum(precisions_k) / max(1, len(precisions_k)), 4),
+            "citation_precision": round(sum(citation_precisions) / max(1, len(citation_precisions)), 4),
             "mrr": round(sum(reciprocal_ranks) / max(1, len(reciprocal_ranks)), 4),
             "negative_rejection_rate": round(negative_rejected / max(1, negative_total), 4) if negative_total else 1.0,
         },
@@ -206,8 +247,10 @@ def main() -> None:
     )
     parser.add_argument("--k", type=int, default=3)
     parser.add_argument("--mode", choices=["hybrid", "vector", "bm25"], default="hybrid")
+    parser.add_argument("--fusion", choices=["rrf", "linear"], default="rrf")
+    parser.add_argument("--rerank", action="store_true", help="Enable second-stage cross-encoder reranking")
     parser.add_argument("--min-sim", type=float, default=None)
-    parser.add_argument("--compare", action="store_true", help="Run vector, bm25, and hybrid side-by-side")
+    parser.add_argument("--compare", action="store_true", help="Run vector, bm25, linear, RRF, and RRF+rerank")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -215,11 +258,24 @@ def main() -> None:
 
     if args.compare:
         comparison = {}
-        for m in ("vector", "bm25", "hybrid"):
+        configs = [
+            ("vector", "vector", "linear", False),
+            ("bm25", "bm25", "linear", False),
+            ("hybrid_linear", "hybrid", "linear", False),
+            ("hybrid_rrf", "hybrid", "rrf", False),
+            ("hybrid_rrf_rerank", "hybrid", "rrf", True),
+        ]
+        for label, m, f, r in configs:
             rep = run_evaluation(
-                args.dataset, k=args.k, alpha=settings.RAG_HYBRID_ALPHA, min_similarity=min_sim, mode=m
+                args.dataset,
+                k=args.k,
+                alpha=settings.RAG_HYBRID_ALPHA,
+                min_similarity=min_sim,
+                mode=m,
+                fusion=f,
+                rerank=r,
             )
-            comparison[m] = {
+            comparison[label] = {
                 "provider": rep["provider"],
                 "is_semantic": rep["is_semantic"],
                 "avg_embed_latency_ms": rep["avg_embed_latency_ms"],
@@ -234,6 +290,8 @@ def main() -> None:
             alpha=settings.RAG_HYBRID_ALPHA,
             min_similarity=min_sim,
             mode=args.mode,
+            fusion=args.fusion,
+            rerank=args.rerank,
         )
         rendered = json.dumps(report, indent=2)
 

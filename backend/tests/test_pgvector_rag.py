@@ -17,15 +17,14 @@ def test_alembic_migration_and_pgvector_extension(db_session):
     assert ext == "vector"
 
     version = db_session.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0004_lease_fencing"
+    assert version == "0005_fts_tsvector_gin"
 
-    idx = db_session.execute(
-        text(
-            "SELECT indexname FROM pg_indexes "
-            "WHERE tablename = 'note_embeddings' AND indexname = 'ix_note_embeddings_embedding_hnsw'"
-        )
-    ).scalar()
-    assert idx == "ix_note_embeddings_embedding_hnsw"
+    for idx_name in ("ix_note_embeddings_embedding_hnsw", "ix_note_embeddings_search_vector_gin"):
+        idx = db_session.execute(
+            text("SELECT indexname FROM pg_indexes WHERE tablename = 'note_embeddings' AND indexname = :idx"),
+            {"idx": idx_name},
+        ).scalar()
+        assert idx == idx_name
 
     for table_name in ("indexing_jobs", "refresh_tokens"):
         exists = db_session.execute(text("SELECT to_regclass(:tbl)"), {"tbl": f"public.{table_name}"}).scalar()

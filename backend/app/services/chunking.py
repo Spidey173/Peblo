@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -193,3 +193,17 @@ def cosine_similarity(v1: List[float], v2: List[float]) -> float:
     if norm_a == 0.0 or norm_b == 0.0:
         return 0.0
     return float(np.dot(a, b) / (norm_a * norm_b))
+
+
+def reciprocal_rank_fusion(
+    vector_ranked_ids: List[str],
+    fts_ranked_ids: List[str],
+    k: int = 60,
+) -> Dict[str, float]:
+    """Compute Reciprocal Rank Fusion (RRF) scores from two 1-indexed ranked ID lists."""
+    scores: Dict[str, float] = {}
+    for rank, item_id in enumerate(vector_ranked_ids, start=1):
+        scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+    for rank, item_id in enumerate(fts_ranked_ids, start=1):
+        scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+    return scores

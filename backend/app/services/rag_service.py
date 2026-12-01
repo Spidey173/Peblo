@@ -1,9 +1,8 @@
 import logging
-import re
 import time
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,13 +16,14 @@ from app.services.chunking import (
     chunk_markdown,
     chunk_markdown_with_metadata,
     cosine_similarity,
-    tokenize_text,
+    reciprocal_rank_fusion,
 )
 from app.services.embedding_service import (
     EmbeddingDimensionMismatchError,
     EmbeddingProviderError,
     get_embedding_provider,
 )
+from app.services.reranker import get_reranker
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,7 @@ __all__ = [
     "generate_embedding",
     "hybrid_search",
     "index_note_chunks",
+    "reciprocal_rank_fusion",
     "synthesize_vault_answer",
 ]
 
@@ -171,17 +172,24 @@ def hybrid_search(
     alpha: Optional[float] = None,
     min_similarity: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
+    """
+    Hybrid retrieval combining:
+    1. pgvector HNSW cosine similarity
+    2. Native PostgreSQL full-text search (generated tsvector + GIN + websearch_to_tsquery + ts_rank_cd)
+    3. Reciprocal Rank Fusion (RRF)
+    4. Optional second-stage CrossEncoder reranker (when RERANKER_ENABLED=true)
+    """
     if not query or not query.strip():
         return []
 
+    _ = alpha  # retained for signature backwards-compatibility
     start = time.perf_counter()
     provider = get_embedding_provider()
-    effective_alpha = settings.RAG_HYBRID_ALPHA if alpha is None else alpha
     effective_min_sim = settings.RAG_MIN_VECTOR_SIMILARITY if min_similarity is None else min_similarity
 
     q_vec = provider.embed_text(query)
     distance_expr = NoteEmbedding.embedding.cosine_distance(q_vec)
-    candidate_limit = max(top_k * 4, 25)
+    candidate_limit = max(top_k * 4, settings.RERANKER_CANDIDATES, 25)
 
     vector_records = (
         db.query(
@@ -200,98 +208,91 @@ def hybrid_search(
         .all()
     )
 
-    q_tokens = tokenize_text(query, drop_stopwords=True)
+    ts_query = func.websearch_to_tsquery("english", query)
+    fts_rank_expr = func.ts_rank_cd(NoteEmbedding.search_vector, ts_query)
+    fts_records = (
+        db.query(
+            NoteEmbedding,
+            Note.title,
+            (1.0 - distance_expr).label("vector_similarity"),
+            fts_rank_expr.label("fts_rank"),
+        )
+        .join(Note, NoteEmbedding.note_id == Note.id)
+        .filter(
+            NoteEmbedding.user_id == user_id,
+            NoteEmbedding.embedding_model == provider.model_name,
+            Note.is_archived == False,
+            NoteEmbedding.search_vector.op("@@")(ts_query),
+        )
+        .order_by(fts_rank_expr.desc())
+        .limit(candidate_limit)
+        .all()
+    )
+
     merged: Dict[str, Dict[str, Any]] = {}
+    vector_ranked_ids: List[str] = []
+    fts_ranked_ids: List[str] = []
 
     for emb, title, v_sim in vector_records:
+        sim_val = max(0.0, float(v_sim or 0.0))
+        vector_ranked_ids.append(emb.id)
         merged[emb.id] = {
             "emb": emb,
             "title": title,
-            "v_sim": max(0.0, float(v_sim or 0.0)),
+            "v_sim": sim_val,
+            "fts_rank": 0.0,
         }
 
-    if q_tokens:
-        lexical_filters = [NoteEmbedding.chunk_text.ilike(f"%{tok}%") for tok in q_tokens[:6]]
-        lexical_records = (
-            db.query(
-                NoteEmbedding,
-                Note.title,
-                (1.0 - distance_expr).label("vector_similarity"),
-            )
-            .join(Note, NoteEmbedding.note_id == Note.id)
-            .filter(
-                NoteEmbedding.user_id == user_id,
-                NoteEmbedding.embedding_model == provider.model_name,
-                Note.is_archived == False,
-                or_(*lexical_filters),
-            )
-            .limit(candidate_limit)
-            .all()
-        )
-        for emb, title, v_sim in lexical_records:
-            if emb.id not in merged:
-                merged[emb.id] = {
-                    "emb": emb,
-                    "title": title,
-                    "v_sim": max(0.0, float(v_sim or 0.0)),
-                }
+    for emb, title, v_sim, fts_rank in fts_records:
+        fts_val = max(0.0, float(fts_rank or 0.0))
+        fts_ranked_ids.append(emb.id)
+        if emb.id in merged:
+            merged[emb.id]["fts_rank"] = fts_val
+        else:
+            merged[emb.id] = {
+                "emb": emb,
+                "title": title,
+                "v_sim": max(0.0, float(v_sim or 0.0)),
+                "fts_rank": fts_val,
+            }
 
     if not merged:
         metrics.observe_ms("rag.retrieval", (time.perf_counter() - start) * 1000)
         return []
 
-    chunk_data = []
-    doc_lengths = []
-    for entry in merged.values():
+    rrf_scores = reciprocal_rank_fusion(vector_ranked_ids, fts_ranked_ids, k=settings.RAG_RRF_K)
+    max_fts = max((entry["fts_rank"] for entry in merged.values()), default=0.0)
+
+    candidates: List[Dict[str, Any]] = []
+    for emb_id, entry in merged.items():
+        v_sim = entry["v_sim"]
+        fts_raw = entry["fts_rank"]
+        if v_sim < effective_min_sim and fts_raw <= 0.0:
+            continue
+
         emb = entry["emb"]
-        tokens = re.findall(r"\w+", emb.chunk_text.lower())
-        doc_lengths.append(len(tokens))
-        chunk_data.append(
+        norm_fts = (fts_raw / max_fts) if max_fts > 0 else 0.0
+        candidates.append(
             {
+                "chunk_id": emb.id,
                 "note_id": emb.note_id,
                 "title": entry["title"],
                 "chunk_index": emb.chunk_index,
                 "chunk_text": emb.chunk_text,
                 "heading_path": emb.heading_path,
-                "embedding_model": emb.embedding_model,
-                "v_sim": entry["v_sim"],
-                "tokens": tokens,
+                "score": round(float(rrf_scores.get(emb_id, 0.0)), 6),
+                "vector_similarity": round(float(v_sim), 4),
+                "lexical_score": round(float(norm_fts), 4),
             }
         )
 
-    avg_len = sum(doc_lengths) / len(doc_lengths) if doc_lengths else 1.0
-    max_bm25 = 0.0
-    for item in chunk_data:
-        b_score = bm25_score(q_tokens, item["tokens"], avg_len)
-        item["b_score"] = b_score
-        if b_score > max_bm25:
-            max_bm25 = b_score
+    candidates.sort(key=lambda x: x["score"], reverse=True)
+    reranker = get_reranker()
+    final_results = reranker.rerank(query, candidates[: settings.RERANKER_CANDIDATES], top_k=top_k)
 
-    scored = []
-    for item in chunk_data:
-        norm_bm25 = (item["b_score"] / max_bm25) if max_bm25 > 0 else 0.0
-        final_score = effective_alpha * item["v_sim"] + (1.0 - effective_alpha) * norm_bm25
-
-        if item["v_sim"] < effective_min_sim and (item["b_score"] < 1.0 or norm_bm25 < 0.35):
-            continue
-
-        scored.append(
-            {
-                "note_id": item["note_id"],
-                "title": item["title"],
-                "chunk_index": item["chunk_index"],
-                "chunk_text": item["chunk_text"],
-                "heading_path": item["heading_path"],
-                "score": round(float(final_score), 4),
-                "vector_similarity": round(float(item["v_sim"]), 4),
-                "lexical_score": round(float(norm_bm25), 4),
-            }
-        )
-
-    scored.sort(key=lambda x: x["score"], reverse=True)
     metrics.observe_ms("rag.retrieval", (time.perf_counter() - start) * 1000)
     metrics.inc("rag.queries")
-    return scored[:top_k]
+    return final_results
 
 
 async def synthesize_vault_answer(

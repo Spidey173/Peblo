@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     RAG_MIN_VECTOR_SIMILARITY: float = 0.25
     RAG_MAX_CONTEXT_CHARS: int = 6000
     RAG_HYBRID_ALPHA: float = 0.65
+    RAG_RRF_K: int = 60
+    RERANKER_ENABLED: bool = False
+    RERANKER_MODEL: str = "BAAI/bge-reranker-base"
+    RERANKER_CANDIDATES: int = 20
     INDEXING_WORKER_ENABLED: bool = True
     INDEXING_POLL_INTERVAL_SECONDS: float = 2.0
     INDEXING_MAX_ATTEMPTS: int = 5

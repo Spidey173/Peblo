@@ -189,12 +189,28 @@ def test_redis_rate_limiter_fallback_when_down():
 
 
 def test_rag_evaluation_metrics_meet_threshold():
+    from app.services.chunking import reciprocal_rank_fusion
+    from app.services.reranker import CrossEncoderReranker, NoOpReranker
+
     settings.EMBEDDING_PROVIDER = "test_deterministic"
     reset_embedding_provider()
     dataset_path = BACKEND_DIR / "evals" / "rag_eval_dataset.json"
-    report = run_evaluation(dataset_path, k=3)
+    report = run_evaluation(dataset_path, k=3, fusion="rrf")
     assert report["metrics"]["recall_at_3"] >= 0.85
     assert report["metrics"]["mrr"] >= 0.75
+    assert report["metrics"]["citation_precision"] >= 0.85
     assert report["metrics"]["negative_rejection_rate"] == 1.0
     assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == pytest.approx(1.0)
     assert bm25_score(["pgvector"], ["pgvector", "hnsw"], 2.0) > 0.0
+
+    rrf = reciprocal_rank_fusion(["c1", "c2"], ["c2", "c3"], k=60)
+    assert rrf["c2"] > rrf["c1"]
+    assert rrf["c2"] > rrf["c3"]
+
+    cands = [
+        {"chunk_id": "a", "title": "Cooking", "chunk_text": "Bake sourdough bread", "score": 0.5},
+        {"chunk_id": "b", "title": "Postgres", "chunk_text": "pgvector HNSW cosine search", "score": 0.5},
+    ]
+    assert [c["chunk_id"] for c in NoOpReranker().rerank("pgvector HNSW", cands, top_k=1)] == ["a"]
+    reranked = CrossEncoderReranker().rerank("pgvector HNSW", cands, top_k=2)
+    assert reranked[0]["chunk_id"] == "b"
