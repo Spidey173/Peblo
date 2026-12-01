@@ -1,16 +1,23 @@
-import secrets
 import logging
-from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+import secrets
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import desc, or_, update
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_, desc
-from app.db.database import get_db
+
 from app.core.deps import get_current_user
+from app.db.database import get_db
+from app.models.indexing_job import IndexingJob
 from app.models.note import Note
 from app.models.tag import Tag
 from app.models.user import User
-from app.schemas.note import NoteCreate, NoteUpdate, NoteOut, NoteListOut
-from app.services.rag_service import index_note_chunks, hybrid_search
+from app.schemas.ai import IndexingJobOut
+from app.schemas.note import NoteCreate, NoteListOut, NoteOut, NoteUpdate
+from app.services.embedding_service import EmbeddingProviderError
+from app.services.indexing_service import enqueue_indexing_job
+from app.services.rag_service import hybrid_search
 
 logger = logging.getLogger(__name__)
 
@@ -25,16 +32,19 @@ def _get_note_or_404(note_id: str, user_id: str, db: Session) -> Note:
         .first()
     )
     if not note:
-        raise HTTPException(status_code=404, detail="Note not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
     return note
 
 
 @router.get("", response_model=List[NoteListOut])
 def list_notes(
+    response: Response,
     search: Optional[str] = Query(None),
     tag_id: Optional[str] = Query(None),
     archived: bool = Query(False),
     sort: str = Query("updated_at"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -44,9 +54,12 @@ def list_notes(
         .filter(Note.user_id == current_user.id, Note.is_archived == archived)
     )
     if search:
-        # Hybrid retrieval: Dense vectors + BM25 keyword matching
-        hybrid_matches = hybrid_search(query=search, user_id=current_user.id, db=db, top_k=40)
-        matching_ids = [m["note_id"] for m in hybrid_matches]
+        matching_ids: List[str] = []
+        try:
+            hybrid_matches = hybrid_search(query=search, user_id=current_user.id, db=db, top_k=40)
+            matching_ids = [m["note_id"] for m in hybrid_matches]
+        except EmbeddingProviderError:
+            logger.warning("Embedding provider unavailable during note search; falling back to SQL ILIKE")
         term = f"%{search}%"
         if matching_ids:
             query = query.filter(or_(Note.id.in_(matching_ids), Note.title.ilike(term), Note.content.ilike(term)))
@@ -55,6 +68,9 @@ def list_notes(
     if tag_id:
         query = query.filter(Note.tags.any(Tag.id == tag_id))
 
+    total = query.count()
+    response.headers["X-Total-Count"] = str(total)
+
     if sort == "created_at":
         query = query.order_by(desc(Note.is_pinned), desc(Note.created_at))
     elif sort == "title":
@@ -62,7 +78,7 @@ def list_notes(
     else:
         query = query.order_by(desc(Note.is_pinned), desc(Note.updated_at))
 
-    return query.all()
+    return query.offset(offset).limit(limit).all()
 
 
 @router.post("", response_model=NoteOut, status_code=status.HTTP_201_CREATED)
@@ -82,14 +98,11 @@ def create_note(
         tags = db.query(Tag).filter(Tag.id.in_(payload.tag_ids), Tag.user_id == current_user.id).all()
         note.tags = tags
     db.add(note)
-    db.commit()
-    db.refresh(note)
+    db.flush()
 
-    # Index embeddings for vector search
-    try:
-        index_note_chunks(note, db)
-    except Exception as e:
-        logger.warning(f"Error indexing note chunks: {e}")
+    # Transactional outbox: enqueue durable indexing job atomically with note creation
+    enqueue_indexing_job(db, note_id=note.id, user_id=current_user.id, target_version=note.version)
+    db.commit()
 
     return _get_note_or_404(note.id, current_user.id, db)
 
@@ -103,6 +116,23 @@ def get_note(
     return _get_note_or_404(note_id, current_user.id, db)
 
 
+@router.get("/{note_id}/indexing-status", response_model=Optional[IndexingJobOut])
+def get_note_indexing_status(
+    note_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the latest durable indexing job status for a user-owned note."""
+    _get_note_or_404(note_id, current_user.id, db)
+    job = (
+        db.query(IndexingJob)
+        .filter(IndexingJob.note_id == note_id, IndexingJob.user_id == current_user.id)
+        .order_by(desc(IndexingJob.created_at))
+        .first()
+    )
+    return job
+
+
 @router.patch("/{note_id}", response_model=NoteOut)
 def update_note(
     note_id: str,
@@ -110,48 +140,76 @@ def update_note(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    note = _get_note_or_404(note_id, current_user.id, db)
+    """
+    Update a note using truly atomic database-level Optimistic Concurrency Control (OCC).
 
-    # Optimistic Concurrency Control (OCC)
-    if payload.version is not None and note.version is not None and payload.version != note.version:
+    Executes:
+        UPDATE notes SET ..., version = version + 1, updated_at = now()
+        WHERE id = :note_id AND user_id = :user_id [AND version = :expected_version]
+
+    If rowcount == 0 when version was supplied, returns HTTP 409 Conflict with the authoritative
+    server note (or 404 if the note does not exist / belongs to another user).
+    """
+    existing = _get_note_or_404(note_id, current_user.id, db)
+    now = datetime.now(timezone.utc)
+
+    update_values = {
+        "version": Note.version + 1,
+        "updated_at": now,
+    }
+    needs_reindex = False
+
+    if payload.title is not None:
+        update_values["title"] = payload.title
+        needs_reindex = True
+    if payload.content is not None:
+        update_values["content"] = payload.content
+        needs_reindex = True
+    if payload.is_pinned is not None:
+        update_values["is_pinned"] = payload.is_pinned
+    if payload.is_archived is not None:
+        update_values["is_archived"] = payload.is_archived
+        needs_reindex = True
+    if payload.is_public is not None:
+        update_values["is_public"] = payload.is_public
+        if payload.is_public and not existing.share_token:
+            update_values["share_token"] = secrets.token_urlsafe(16)
+
+    stmt = update(Note).where(Note.id == note_id, Note.user_id == current_user.id)
+    if payload.version is not None:
+        stmt = stmt.where(Note.version == payload.version)
+    stmt = stmt.values(**update_values).returning(Note.version)
+
+    result = db.execute(stmt)
+    new_version = result.scalar_one_or_none()
+
+    if new_version is None:
+        db.rollback()
         server_note = _get_note_or_404(note_id, current_user.id, db)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "error": "CONFLICT",
-                "message": f"Conflict detected: note version mismatch (server v{note.version} vs client v{payload.version})",
+                "message": (
+                    f"Conflict detected: note version mismatch "
+                    f"(server v{server_note.version} vs client v{payload.version})"
+                ),
                 "server_note": NoteOut.model_validate(server_note).model_dump(mode="json"),
                 "client_version": payload.version,
             },
         )
 
-    if payload.title is not None:
-        note.title = payload.title
-    if payload.content is not None:
-        note.content = payload.content
-    if payload.is_pinned is not None:
-        note.is_pinned = payload.is_pinned
-    if payload.is_archived is not None:
-        note.is_archived = payload.is_archived
-    if payload.is_public is not None:
-        note.is_public = payload.is_public
-        if payload.is_public and not note.share_token:
-            note.share_token = secrets.token_urlsafe(16)
+    # Refresh ORM instance and update tags in the same transaction
+    db.expire(existing)
     if payload.tag_ids is not None:
+        note_obj = _get_note_or_404(note_id, current_user.id, db)
         tags = db.query(Tag).filter(Tag.id.in_(payload.tag_ids), Tag.user_id == current_user.id).all()
-        note.tags = tags
+        note_obj.tags = tags
 
-    # Increment atomic version
-    note.version = (note.version or 1) + 1
+    if needs_reindex:
+        enqueue_indexing_job(db, note_id=note_id, user_id=current_user.id, target_version=int(new_version))
+
     db.commit()
-    db.refresh(note)
-
-    # Re-index embeddings for search
-    try:
-        index_note_chunks(note, db)
-    except Exception as e:
-        logger.warning(f"Error re-indexing note chunks: {e}")
-
     return _get_note_or_404(note_id, current_user.id, db)
 
 
@@ -189,5 +247,5 @@ def get_public_note(share_token: str, db: Session = Depends(get_db)):
         .first()
     )
     if not note:
-        raise HTTPException(status_code=404, detail="Note not found or not public")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found or not public")
     return note

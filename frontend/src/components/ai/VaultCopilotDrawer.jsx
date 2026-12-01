@@ -223,9 +223,15 @@ export default function VaultCopilotDrawer({ isOpen, onClose }) {
                   {['What are my top goals?', 'Summary of recent meetings', 'Technical decisions'].map((prompt, i) => (
                     <button
                       key={i}
-                      onClick={() => {
+                      type="button"
+                      onClick={async () => {
                         setQuery(prompt)
-                        askVault.mutate({ query: prompt, top_k: 5 })
+                        try {
+                          const res = await askVault.mutateAsync({ query: prompt, top_k: 5 })
+                          setResult(res)
+                        } catch {
+                          // Error handled by hook toast
+                        }
                       }}
                       className="btn-secondary btn-sm text-[10px] font-mono py-1 px-2 hover:border-magma/40"
                     >

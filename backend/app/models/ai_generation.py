@@ -15,6 +15,11 @@ class AIGeneration(Base):
     suggested_title = Column(String, nullable=True)
     content_hash = Column(String, nullable=True)  # to detect stale cache
     token_count = Column(Integer, default=0)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    prompt_version = Column(String, nullable=True)
+    model_name = Column(String, nullable=True)
+    latency_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

@@ -12,7 +12,30 @@ class Settings(BaseSettings):
 
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    LLM_TIMEOUT_SECONDS: float = 35.0
+    LLM_STREAM_TIMEOUT_SECONDS: float = 45.0
     GEMINI_API_KEY: str = ""
+    ENV: str = "development"
+    LOG_LEVEL: str = "INFO"
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    EMBEDDING_PROVIDER: str = "fastembed"
+    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDING_DIMENSIONS: int = 384
+    EMBEDDING_API_URL: str = ""
+    EMBEDDING_API_KEY: str = ""
+    EMBEDDING_TIMEOUT_SECONDS: float = 15.0
+    RAG_MIN_VECTOR_SIMILARITY: float = 0.25
+    RAG_MAX_CONTEXT_CHARS: int = 6000
+    RAG_HYBRID_ALPHA: float = 0.65
+    INDEXING_WORKER_ENABLED: bool = True
+    INDEXING_POLL_INTERVAL_SECONDS: float = 2.0
+    INDEXING_MAX_ATTEMPTS: int = 5
+    INDEXING_BASE_BACKOFF_SECONDS: int = 5
+    INDEXING_LEASE_SECONDS: int = 120
+    METRICS_API_KEY: str = ""
+    RATE_LIMIT_ENABLED: bool = True
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 20
+    AI_RATE_LIMIT_PER_MINUTE: int = 30
 
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

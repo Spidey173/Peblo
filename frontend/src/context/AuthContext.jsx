@@ -21,8 +21,11 @@ export function AuthProvider({ children }) {
   })
   const [isLoading, setIsLoading] = useState(false)
 
-  const persistUser = useCallback((userData, token) => {
-    localStorage.setItem('peblo_token', token)
+  const persistUser = useCallback((userData, accessToken, refreshToken) => {
+    localStorage.setItem('peblo_token', accessToken)
+    if (refreshToken) {
+      localStorage.setItem('peblo_refresh_token', refreshToken)
+    }
     localStorage.setItem('peblo_user', JSON.stringify(userData))
     setUser(userData)
   }, [])
@@ -31,7 +34,7 @@ export function AuthProvider({ children }) {
     setIsLoading(true)
     try {
       const data = await requestFn()
-      persistUser(data.user, data.access_token)
+      persistUser(data.user, data.access_token, data.refresh_token)
       return { success: true }
     } catch (err) {
       return { success: false, error: extractAuthError(err, fallbackError) }
@@ -50,8 +53,17 @@ export function AuthProvider({ children }) {
     [authenticate]
   )
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const refreshToken = localStorage.getItem('peblo_refresh_token')
+    if (refreshToken) {
+      try {
+        await authApi.logout(refreshToken)
+      } catch {
+        // Best-effort server-side revocation
+      }
+    }
     localStorage.removeItem('peblo_token')
+    localStorage.removeItem('peblo_refresh_token')
     localStorage.removeItem('peblo_user')
     setUser(null)
     window.location.href = '/login'
@@ -63,7 +75,7 @@ export function AuthProvider({ children }) {
       setUser(data)
       localStorage.setItem('peblo_user', JSON.stringify(data))
     } catch {
-      logout()
+      void logout()
     }
   }, [logout])
 

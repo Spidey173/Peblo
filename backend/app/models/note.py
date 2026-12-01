@@ -25,6 +25,7 @@ class Note(Base):
     tags = relationship("Tag", secondary=note_tags, back_populates="notes")
     ai_generation = relationship("AIGeneration", back_populates="note", uselist=False, cascade="all, delete-orphan")
     embeddings = relationship("NoteEmbedding", back_populates="note", cascade="all, delete-orphan")
+    indexing_jobs = relationship("IndexingJob", back_populates="note", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("ix_notes_user_updated", "user_id", "updated_at"),

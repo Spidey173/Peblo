@@ -1,163 +1,167 @@
 import logging
 import re
-from typing import List, Dict, Any
-import numpy as np
+import time
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.observability import metrics
 from app.models.embedding import NoteEmbedding
 from app.models.note import Note
 from app.services.ai_service import _call_groq_api
-from app.core.config import settings
+from app.services.chunking import (
+    MarkdownChunk,
+    bm25_score,
+    chunk_markdown,
+    chunk_markdown_with_metadata,
+    cosine_similarity,
+    tokenize_text,
+)
+from app.services.embedding_service import (
+    EmbeddingDimensionMismatchError,
+    EmbeddingProviderError,
+    get_embedding_provider,
+)
 
 logger = logging.getLogger(__name__)
 
-# Try to initialize FastEmbed; if unavailable, use local dense projection
-_fastembed_model = None
-try:
-    from fastembed import TextEmbedding
-    _fastembed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-    logger.info("FastEmbed BAAI/bge-small-en-v1.5 initialized successfully")
-except Exception as e:
-    logger.info(f"FastEmbed not loaded ({e}), using local deterministic 384-d semantic embedding engine")
+RAG_PROMPT_VERSION = "rag-v2"
 
 
-def _deterministic_semantic_vector(text: str, dim: int = 384) -> List[float]:
-    """
-    Lightweight deterministic semantic vectorizer fallback (384 dimensions).
-    Uses hashed character n-grams and subword tokens with random projection and L2 normalization.
-    Produces stable, cosine-comparable embeddings for semantic similarity.
-    """
-    words = re.findall(r"\w+", text.lower())
-    vec = np.zeros(dim, dtype=np.float32)
-    if not words:
-        return vec.tolist()
+class StaleNoteVersionError(RuntimeError):
+    """Raised when a note was modified, archived, or deleted while embeddings were generating."""
 
-    for i, word in enumerate(words):
-        # Character trigrams for morphological and semantic capture
-        padded = f"_{word}_"
-        for j in range(max(1, len(padded) - 2)):
-            tri = padded[j:j + 3]
-            h = hash(tri)
-            idx = abs(h) % dim
-            sign = 1.0 if (h >> 1) % 2 == 0 else -1.0
-            vec[idx] += sign
 
-        # Word position weighting
-        wh = hash(word)
-        idx = abs(wh) % dim
-        sign = 1.0 if (wh >> 2) % 2 == 0 else -1.0
-        vec[idx] += sign * 1.5
+class LeaseLostError(RuntimeError):
+    """Raised when a worker's lease_token is no longer valid (job was reclaimed by another worker)."""
 
-    norm = np.linalg.norm(vec)
-    if norm > 0:
-        vec = vec / norm
-    return vec.tolist()
+
+__all__ = [
+    "LeaseLostError",
+    "MarkdownChunk",
+    "RAG_PROMPT_VERSION",
+    "StaleNoteVersionError",
+    "ask_vault_copilot",
+    "bm25_score",
+    "chunk_markdown",
+    "chunk_markdown_with_metadata",
+    "cosine_similarity",
+    "generate_embedding",
+    "hybrid_search",
+    "index_note_chunks",
+    "synthesize_vault_answer",
+]
 
 
 def generate_embedding(text: str) -> List[float]:
-    """Generate 384-dimensional dense semantic embedding."""
+    """Generate a validated, L2-normalized dense embedding using the configured provider."""
+    provider = get_embedding_provider()
     if not text or not text.strip():
-        return [0.0] * 384
-
-    if _fastembed_model is not None:
-        try:
-            embeddings = list(_fastembed_model.embed([text]))
-            if embeddings:
-                arr = np.array(embeddings[0], dtype=np.float32)
-                norm = np.linalg.norm(arr)
-                if norm > 0:
-                    arr = arr / norm
-                return arr.tolist()
-        except Exception as e:
-            logger.warning(f"FastEmbed inference error: {e}. Falling back to deterministic engine.")
-
-    return _deterministic_semantic_vector(text, dim=384)
+        return [0.0] * provider.dimensions
+    return provider.embed_text(text)
 
 
-def chunk_markdown(text: str, chunk_size: int = 400, overlap: int = 60) -> List[str]:
-    """Split markdown text into semantically coherent overlapping chunks."""
-    if not text or not text.strip():
-        return []
+def index_note_chunks(
+    note: Note,
+    db: Session,
+    expected_version: Optional[int] = None,
+    job_id: Optional[str] = None,
+    expected_lease_token: Optional[str] = None,
+    commit: bool = True,
+) -> int:
+    """
+    Idempotently chunk and embed a note, persisting embeddings with model, dimension,
+    heading metadata, and note version.
+    1. Computes ALL vectors BEFORE acquiring any DB row lock.
+    2. If job_id/expected_lease_token are provided, acquires SELECT ... FOR UPDATE on the
+       IndexingJob row first to fence out expired workers.
+    3. Acquires SELECT ... FOR UPDATE on the Note row and re-verifies version, existence,
+       and archive state to eliminate in-flight races.
+    """
+    from app.models.indexing_job import IndexingJob
 
-    # First split by double newlines (paragraphs/headers)
-    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
-    if not paragraphs:
-        paragraphs = [text.strip()]
+    if expected_version is not None and note.version > expected_version:
+        raise StaleNoteVersionError(
+            f"Note {note.id} is already at v{note.version} (job expected v{expected_version})"
+        )
 
-    chunks = []
-    current_chunk = ""
+    def _check_lease_locked() -> None:
+        if job_id is None:
+            return
+        live_job = db.query(IndexingJob).filter(IndexingJob.id == job_id).with_for_update().first()
+        if (
+            live_job is None
+            or live_job.status != "processing"
+            or (expected_lease_token is not None and live_job.lease_token != expected_lease_token)
+        ):
+            raise LeaseLostError(f"Worker lost lease for job {job_id} before writing vectors")
 
-    for p in paragraphs:
-        if not current_chunk:
-            current_chunk = p
-        elif len(current_chunk) + len(p) + 2 <= chunk_size:
-            current_chunk += "\n\n" + p
-        else:
-            chunks.append(current_chunk)
-            # Retain overlap from end of previous chunk
-            overlap_prefix = current_chunk[-overlap:] if len(current_chunk) > overlap else current_chunk
-            current_chunk = overlap_prefix + "\n\n" + p
-
-    if current_chunk:
-        chunks.append(current_chunk)
-
-    return chunks
-
-
-def bm25_score(query_tokens: List[str], doc_tokens: List[str], avg_doc_len: float, k1: float = 1.5, b: float = 0.75) -> float:
-    """Calculate BM25 relevance score for a single document against query tokens."""
-    if not doc_tokens or not query_tokens:
-        return 0.0
-
-    doc_len = len(doc_tokens)
-    score = 0.0
-    for q in query_tokens:
-        freq = doc_tokens.count(q)
-        if freq == 0:
-            continue
-        # Term saturation
-        num = freq * (k1 + 1)
-        den = freq + k1 * (1 - b + b * (doc_len / (avg_doc_len or 1.0)))
-        score += (num / den)
-    return score
-
-
-def cosine_similarity(v1: List[float], v2: List[float]) -> float:
-    """Compute cosine similarity between two unit vectors."""
-    a = np.array(v1, dtype=np.float32)
-    b = np.array(v2, dtype=np.float32)
-    norm_a = np.linalg.norm(a)
-    norm_b = np.linalg.norm(b)
-    if norm_a == 0 or norm_b == 0:
-        return 0.0
-    return float(np.dot(a, b) / (norm_a * norm_b))
-
-
-def index_note_chunks(note: Note, db: Session) -> int:
-    """Chunk and embed a note, saving embeddings to database."""
-    # Delete existing embeddings for this note
-    db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note.id).delete()
-
-    full_text = f"{note.title}\n\n{note.content or ''}".strip()
-    if not full_text:
-        db.commit()
+    full_text = f"# {note.title}\n\n{note.content or ''}".strip() if note.title else (note.content or "").strip()
+    if not full_text or (not (note.title or "").strip() and not (note.content or "").strip()):
+        _check_lease_locked()
+        live_note = db.query(Note).filter(Note.id == note.id).with_for_update().first()
+        if live_note is None or (expected_version is not None and live_note.version > expected_version):
+            raise StaleNoteVersionError("Note changed or deleted before empty-index cleanup")
+        db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note.id).delete()
+        if commit:
+            db.commit()
         return 0
 
-    chunks = chunk_markdown(full_text)
+    chunks = chunk_markdown_with_metadata(full_text)
     if not chunks:
-        chunks = [full_text]
+        _check_lease_locked()
+        db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note.id).delete()
+        if commit:
+            db.commit()
+        return 0
 
-    for idx, chunk in enumerate(chunks):
-        vec = generate_embedding(chunk)
+    # 1. Compute embeddings outside DB write lock
+    provider = get_embedding_provider()
+    vectors = provider.embed_texts([c.text for c in chunks])
+    if len(vectors) != len(chunks):
+        raise EmbeddingProviderError("Embedding provider returned mismatched vector count.")
+
+    # 2. Fence check on IndexingJob lease BEFORE touching NoteEmbedding
+    _check_lease_locked()
+
+    # 3. Acquire row lock on Note and re-verify it was not edited/deleted/archived in flight
+    live_note = db.query(Note).filter(Note.id == note.id).with_for_update().first()
+    if live_note is None:
+        raise StaleNoteVersionError(f"Note {note.id} was deleted while embeddings were generating")
+    if expected_version is not None and live_note.version > expected_version:
+        raise StaleNoteVersionError(
+            f"Note {note.id} advanced to v{live_note.version} during embedding (job targeted v{expected_version})"
+        )
+    if live_note.is_archived:
+        db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note.id).delete(synchronize_session=False)
+        if commit:
+            db.commit()
+        return 0
+
+    # 4. Atomic replace while holding IndexingJob + Note row locks
+    db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note.id).delete(synchronize_session=False)
+    for idx, (chunk, vec) in enumerate(zip(chunks, vectors)):
+        if len(vec) != provider.dimensions:
+            raise EmbeddingDimensionMismatchError(
+                f"Vector dimension mismatch: got {len(vec)}, expected {provider.dimensions}"
+            )
         emb_record = NoteEmbedding(
-            note_id=note.id,
-            user_id=note.user_id,
+            note_id=live_note.id,
+            user_id=live_note.user_id,
             chunk_index=idx,
-            chunk_text=chunk,
+            chunk_text=chunk.text,
+            heading_path=chunk.heading_path,
+            embedding_model=provider.model_name,
+            embedding_dim=provider.dimensions,
+            note_version=live_note.version,
             embedding=vec,
         )
         db.add(emb_record)
 
-    db.commit()
+    if commit:
+        db.commit()
     return len(chunks)
 
 
@@ -166,118 +170,172 @@ def hybrid_search(
     user_id: str,
     db: Session,
     top_k: int = 5,
-    alpha: float = 0.6,
+    alpha: Optional[float] = None,
+    min_similarity: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Hybrid Search: pgvector Cosine Similarity (HNSW) + BM25 Lexical Ranking.
-    Score = alpha * VectorScore + (1 - alpha) * BM25Score.
-    """
-    q_vec = generate_embedding(query)
-    distance_expr = NoteEmbedding.embedding.cosine_distance(q_vec)
-    candidate_limit = max(top_k * 4, 20)
+    if not query or not query.strip():
+        return []
 
-    records = (
+    start = time.perf_counter()
+    provider = get_embedding_provider()
+    effective_alpha = settings.RAG_HYBRID_ALPHA if alpha is None else alpha
+    effective_min_sim = settings.RAG_MIN_VECTOR_SIMILARITY if min_similarity is None else min_similarity
+
+    q_vec = provider.embed_text(query)
+    distance_expr = NoteEmbedding.embedding.cosine_distance(q_vec)
+    candidate_limit = max(top_k * 4, 25)
+
+    vector_records = (
         db.query(
             NoteEmbedding,
             Note.title,
             (1.0 - distance_expr).label("vector_similarity"),
         )
         .join(Note, NoteEmbedding.note_id == Note.id)
-        .filter(NoteEmbedding.user_id == user_id, Note.is_archived == False)
+        .filter(
+            NoteEmbedding.user_id == user_id,
+            NoteEmbedding.embedding_model == provider.model_name,
+            Note.is_archived == False,
+        )
         .order_by(distance_expr.asc())
         .limit(candidate_limit)
         .all()
     )
 
-    if not records:
+    q_tokens = tokenize_text(query, drop_stopwords=True)
+    merged: Dict[str, Dict[str, Any]] = {}
+
+    for emb, title, v_sim in vector_records:
+        merged[emb.id] = {
+            "emb": emb,
+            "title": title,
+            "v_sim": max(0.0, float(v_sim or 0.0)),
+        }
+
+    if q_tokens:
+        lexical_filters = [NoteEmbedding.chunk_text.ilike(f"%{tok}%") for tok in q_tokens[:6]]
+        lexical_records = (
+            db.query(
+                NoteEmbedding,
+                Note.title,
+                (1.0 - distance_expr).label("vector_similarity"),
+            )
+            .join(Note, NoteEmbedding.note_id == Note.id)
+            .filter(
+                NoteEmbedding.user_id == user_id,
+                NoteEmbedding.embedding_model == provider.model_name,
+                Note.is_archived == False,
+                or_(*lexical_filters),
+            )
+            .limit(candidate_limit)
+            .all()
+        )
+        for emb, title, v_sim in lexical_records:
+            if emb.id not in merged:
+                merged[emb.id] = {
+                    "emb": emb,
+                    "title": title,
+                    "v_sim": max(0.0, float(v_sim or 0.0)),
+                }
+
+    if not merged:
+        metrics.observe_ms("rag.retrieval", (time.perf_counter() - start) * 1000)
         return []
 
-    q_tokens = re.findall(r"\w+", query.lower())
-
-    doc_lengths = []
     chunk_data = []
-
-    for emb, title, v_sim in records:
+    doc_lengths = []
+    for entry in merged.values():
+        emb = entry["emb"]
         tokens = re.findall(r"\w+", emb.chunk_text.lower())
         doc_lengths.append(len(tokens))
-        chunk_data.append({
-            "note_id": emb.note_id,
-            "title": title,
-            "chunk_index": emb.chunk_index,
-            "chunk_text": emb.chunk_text,
-            "v_sim": max(0.0, float(v_sim or 0.0)),
-            "tokens": tokens,
-        })
+        chunk_data.append(
+            {
+                "note_id": emb.note_id,
+                "title": entry["title"],
+                "chunk_index": emb.chunk_index,
+                "chunk_text": emb.chunk_text,
+                "heading_path": emb.heading_path,
+                "embedding_model": emb.embedding_model,
+                "v_sim": entry["v_sim"],
+                "tokens": tokens,
+            }
+        )
 
     avg_len = sum(doc_lengths) / len(doc_lengths) if doc_lengths else 1.0
-
-    scored = []
     max_bm25 = 0.0
-
-    # Compute raw BM25 over pgvector-retrieved candidates
     for item in chunk_data:
         b_score = bm25_score(q_tokens, item["tokens"], avg_len)
+        item["b_score"] = b_score
         if b_score > max_bm25:
             max_bm25 = b_score
-        item["b_score"] = b_score
 
-    # Normalize BM25 and combine
+    scored = []
     for item in chunk_data:
         norm_bm25 = (item["b_score"] / max_bm25) if max_bm25 > 0 else 0.0
-        final_score = alpha * item["v_sim"] + (1.0 - alpha) * norm_bm25
+        final_score = effective_alpha * item["v_sim"] + (1.0 - effective_alpha) * norm_bm25
 
-        scored.append({
-            "note_id": item["note_id"],
-            "title": item["title"],
-            "chunk_index": item["chunk_index"],
-            "chunk_text": item["chunk_text"],
-            "score": round(float(final_score), 4),
-            "vector_similarity": round(float(item["v_sim"]), 4),
-            "lexical_score": round(float(norm_bm25), 4),
-        })
+        if item["v_sim"] < effective_min_sim and (item["b_score"] < 1.0 or norm_bm25 < 0.35):
+            continue
+
+        scored.append(
+            {
+                "note_id": item["note_id"],
+                "title": item["title"],
+                "chunk_index": item["chunk_index"],
+                "chunk_text": item["chunk_text"],
+                "heading_path": item["heading_path"],
+                "score": round(float(final_score), 4),
+                "vector_similarity": round(float(item["v_sim"]), 4),
+                "lexical_score": round(float(norm_bm25), 4),
+            }
+        )
 
     scored.sort(key=lambda x: x["score"], reverse=True)
+    metrics.observe_ms("rag.retrieval", (time.perf_counter() - start) * 1000)
+    metrics.inc("rag.queries")
     return scored[:top_k]
 
 
-async def ask_vault_copilot(
+async def synthesize_vault_answer(
     query: str,
-    user_id: str,
-    db: Session,
-    top_k: int = 5,
+    sources: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """
-    RAG Copilot: Retrieve relevant note chunks and synthesize a grounded answer via Groq.
-    """
-    sources = hybrid_search(query=query, user_id=user_id, db=db, top_k=top_k)
-
+    """Synthesize a grounded RAG answer from pre-retrieved sources without holding a DB session."""
     if not sources:
         return {
-            "answer": "No relevant notes found in your vault. Create or save notes with content first, then ask again!",
+            "answer": "No sufficiently relevant notes were found in your vault for this question. Create or index notes on this topic and try again.",
+            "action_items": [],
+            "suggested_title": "No Matching Notes",
             "sources": [],
+            "prompt_version": RAG_PROMPT_VERSION,
         }
 
-    # Format context
-    context_blocks = []
+    context_blocks: List[str] = []
+    used_chars = 0
+    included_sources: List[Dict[str, Any]] = []
     for s in sources:
-        context_blocks.append(f"### [Source: {s['title']} | Note ID: {s['note_id']}]\n{s['chunk_text']}")
+        heading_meta = f" | Section: {s['heading_path']}" if s.get("heading_path") else ""
+        block = f"### [Source: {s['title']}{heading_meta} | Note ID: {s['note_id']}]\n{s['chunk_text']}"
+        if used_chars + len(block) > settings.RAG_MAX_CONTEXT_CHARS and context_blocks:
+            break
+        context_blocks.append(block)
+        included_sources.append(s)
+        used_chars += len(block)
 
     context_str = "\n\n---\n\n".join(context_blocks)
 
     system_prompt = """You are the Peblo Vault Brain Copilot.
-You answer user queries by grounding your response ENTIRELY in their personal notes provided in the context.
+Answer user queries grounded STRICTLY in the provided personal note excerpts.
 Rules:
-1. Synthesize a sharp, structured, clear answer addressing the user's question.
-2. Directly cite the relevant note by name using markdown citations like [Source: Note Title].
-3. If the notes do not contain sufficient info to answer completely, acknowledge what is present and what is missing.
-4. Keep the tone intelligent, concise, and executive.
-Return a structured JSON object:
+1. Synthesize a clear, structured answer addressing the user's question.
+2. Cite the relevant note title inline using [Source: Note Title].
+3. Never fabricate facts not present in the excerpts; explicitly state what is missing if context is incomplete.
+4. Return ONLY valid JSON with this schema:
 {
-  "summary": "Detailed grounded answer with citations to notes",
-  "action_items": ["Action items or next steps mentioned in the notes related to this question"],
-  "suggested_title": "Short title for this inquiry"
-}
-Return only valid JSON."""
+  "summary": "Detailed grounded answer with [Source: Note Title] citations",
+  "action_items": ["Concrete next steps mentioned in the notes, if any"],
+  "suggested_title": "Short descriptive title"
+}"""
 
     messages = [
         {"role": "system", "content": system_prompt},
@@ -289,7 +347,8 @@ Return only valid JSON."""
 
     try:
         model_name = settings.GROQ_MODEL or "qwen/qwen3.8-27b"
-        data = await _call_groq_api(messages, model_name)
+        llm_result = await _call_groq_api(messages, model_name)
+        data = llm_result["data"] if "data" in llm_result and isinstance(llm_result["data"], dict) else llm_result
         answer = data.get("summary", "")
         action_items = data.get("action_items", [])
         if isinstance(action_items, str):
@@ -299,16 +358,28 @@ Return only valid JSON."""
             "answer": answer,
             "action_items": action_items,
             "suggested_title": data.get("suggested_title", "Vault Query"),
-            "sources": sources,
+            "sources": included_sources,
+            "prompt_version": RAG_PROMPT_VERSION,
         }
     except Exception:
         logger.exception("Error during Ask Vault RAG inference")
-        # Return fallback grounded summary
         return {
-            "answer": f"Found {len(sources)} relevant fragments from your vault matching '{query}':\n\n" +
-                      "\n\n".join([f"**From {s['title']}**:\n> {s['chunk_text']}" for s in sources]),
+            "answer": (
+                f"LLM synthesis is temporarily unavailable. Found {len(included_sources)} relevant excerpts:\n\n"
+                + "\n\n".join([f"**[Source: {s['title']}]**:\n> {s['chunk_text']}" for s in included_sources])
+            ),
             "action_items": [],
-            "suggested_title": query,
-            "sources": sources,
+            "suggested_title": query[:60],
+            "sources": included_sources,
+            "prompt_version": RAG_PROMPT_VERSION,
         }
 
+
+async def ask_vault_copilot(
+    query: str,
+    user_id: str,
+    db: Session,
+    top_k: int = 5,
+) -> Dict[str, Any]:
+    sources = hybrid_search(query=query, user_id=user_id, db=db, top_k=top_k)
+    return await synthesize_vault_answer(query=query, sources=sources)

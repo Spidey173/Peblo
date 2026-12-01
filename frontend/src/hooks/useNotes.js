@@ -19,6 +19,18 @@ export function useNote(id) {
   })
 }
 
+export function useNoteIndexingStatus(id) {
+  return useQuery({
+    queryKey: [NOTES_KEY, id, 'indexing-status'],
+    queryFn: () => notesApi.indexingStatus(id),
+    enabled: !!id,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'pending' || status === 'processing' ? 3000 : false
+    },
+  })
+}
+
 export function useCreateNote() {
   const qc = useQueryClient()
   return useMutation({

@@ -1,12 +1,15 @@
-from datetime import datetime, timedelta
-from jose import jwt
+from datetime import datetime, timedelta, timezone
+
+import jwt
+
 from app.core.config import settings
-from app.core.security import verify_password, get_password_hash
+from app.core.rate_limit import rate_limiter
+from app.core.security import get_password_hash, verify_password
 
 
 def test_signup_success(client):
     payload = {
-        "email": "brandnew@peblo.app",
+        "email": "BrandNew@peblo.app",
         "username": "newuser",
         "password": "Password123!",
         "full_name": "New User",
@@ -15,12 +18,13 @@ def test_signup_success(client):
     assert resp.status_code == 201
     data = resp.json()
     assert "access_token" in data
+    assert "refresh_token" in data and data["refresh_token"]
     assert data["token_type"] == "bearer"
     assert data["user"]["email"] == "brandnew@peblo.app"
     assert data["user"]["username"] == "newuser"
 
 
-def test_signup_duplicate_email(client):
+def test_signup_duplicate_email_case_insensitive(client):
     payload = {
         "email": "dupe@peblo.app",
         "username": "user1",
@@ -30,7 +34,7 @@ def test_signup_duplicate_email(client):
     assert resp1.status_code == 201
 
     payload2 = {
-        "email": "dupe@peblo.app",
+        "email": "DUPE@peblo.app",
         "username": "user2",
         "password": "Password123!",
     }
@@ -68,7 +72,7 @@ def test_signup_short_password(client):
     assert resp.status_code == 422
 
 
-def test_login_success(client):
+def test_login_success_and_refresh_rotation_and_reuse_detection(client):
     signup_data = {
         "email": "login@peblo.app",
         "username": "loginuser",
@@ -78,10 +82,46 @@ def test_login_success(client):
 
     login_resp = client.post(
         "/api/auth/login",
-        json={"email": "login@peblo.app", "password": "SecurePassword123!"},
+        json={"email": "LOGIN@peblo.app", "password": "SecurePassword123!"},
     )
     assert login_resp.status_code == 200
-    assert "access_token" in login_resp.json()
+    rt1 = login_resp.json()["refresh_token"]
+    assert rt1
+
+    # Rotate refresh token
+    ref_resp = client.post("/api/auth/refresh", json={"refresh_token": rt1})
+    assert ref_resp.status_code == 200
+    rt2 = ref_resp.json()["refresh_token"]
+    assert rt2 and rt2 != rt1
+
+    # Replay revoked rt1 -> reuse detection revokes entire family (including rt2!)
+    replay_resp = client.post("/api/auth/refresh", json={"refresh_token": rt1})
+    assert replay_resp.status_code == 401
+    assert "reuse detected" in replay_resp.json()["detail"].lower()
+
+    # Subsequent use of rt2 must also be rejected
+    rt2_resp = client.post("/api/auth/refresh", json={"refresh_token": rt2})
+    assert rt2_resp.status_code == 401
+
+
+def test_logout_revokes_refresh_token(client):
+    resp = client.post(
+        "/api/auth/signup",
+        json={"email": "logout@peblo.app", "username": "logoutuser", "password": "Password123!"},
+    )
+    assert resp.status_code == 201
+    access = resp.json()["access_token"]
+    refresh = resp.json()["refresh_token"]
+
+    out_resp = client.post(
+        "/api/auth/logout",
+        json={"refresh_token": refresh},
+        headers={"Authorization": f"Bearer {access}"},
+    )
+    assert out_resp.status_code == 204
+
+    ref_resp = client.post("/api/auth/refresh", json={"refresh_token": refresh})
+    assert ref_resp.status_code == 401
 
 
 def test_login_wrong_password(client):
@@ -119,7 +159,8 @@ def test_get_current_user_me(client, user_a_headers):
 def test_jwt_expired_token(client):
     payload = {
         "sub": "some_user_id",
-        "exp": datetime.utcnow() - timedelta(minutes=10),
+        "exp": datetime.now(timezone.utc) - timedelta(minutes=10),
+        "type": "access",
     }
     expired_token = jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     headers = {"Authorization": f"Bearer {expired_token}"}
@@ -131,7 +172,8 @@ def test_jwt_expired_token(client):
 def test_jwt_invalid_signature(client):
     payload = {
         "sub": "some_user_id",
-        "exp": datetime.utcnow() + timedelta(minutes=30),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+        "type": "access",
     }
     fake_token = jwt.encode(payload, "wrong-secret-key", algorithm=settings.ALGORITHM)
     headers = {"Authorization": f"Bearer {fake_token}"}
@@ -140,10 +182,26 @@ def test_jwt_invalid_signature(client):
     assert resp.status_code == 401
 
 
+def test_auth_rate_limiting(client):
+    settings.RATE_LIMIT_ENABLED = True
+    rate_limiter.reset()
+    original_limit = settings.AUTH_RATE_LIMIT_PER_MINUTE
+    settings.AUTH_RATE_LIMIT_PER_MINUTE = 2
+    try:
+        r1 = client.post("/api/auth/login", json={"email": "x@peblo.app", "password": "Password123!"})
+        r2 = client.post("/api/auth/login", json={"email": "x@peblo.app", "password": "Password123!"})
+        r3 = client.post("/api/auth/login", json={"email": "x@peblo.app", "password": "Password123!"})
+        assert r1.status_code == 401
+        assert r2.status_code == 401
+        assert r3.status_code == 429
+    finally:
+        settings.AUTH_RATE_LIMIT_PER_MINUTE = original_limit
+        settings.RATE_LIMIT_ENABLED = False
+
+
 def test_bcrypt_verification():
     raw_pass = "MySecretPass_456"
     hashed = get_password_hash(raw_pass)
     assert hashed != raw_pass
     assert verify_password(raw_pass, hashed) is True
     assert verify_password("wrong_password", hashed) is False
-

@@ -8,6 +8,11 @@ class UserBase(BaseModel):
     username: str
     full_name: Optional[str] = None
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
 
 class UserCreate(UserBase):
     password: str
@@ -33,6 +38,15 @@ class UserLogin(BaseModel):
     email: EmailStr
     password: str
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
 
 class UserOut(UserBase):
     id: str
@@ -45,5 +59,7 @@ class UserOut(UserBase):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
+    expires_in: Optional[int] = None
     user: UserOut

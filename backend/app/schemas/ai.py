@@ -1,5 +1,6 @@
-from pydantic import BaseModel
-from typing import Optional, List
+from datetime import datetime
+from typing import List, Optional
+from pydantic import BaseModel, Field
 
 
 class AIRequest(BaseModel):
@@ -15,6 +16,9 @@ class AIResponse(BaseModel):
     suggested_title: str
     formatted_content: Optional[str] = None
     cached: bool = False
+    prompt_version: Optional[str] = None
+    model_name: Optional[str] = None
+    token_count: int = 0
 
 
 class DashboardStats(BaseModel):
@@ -31,7 +35,7 @@ class DashboardStats(BaseModel):
 
 class VaultQueryRequest(BaseModel):
     query: str
-    top_k: Optional[int] = 5
+    top_k: Optional[int] = Field(default=5, ge=1, le=20)
 
 
 class VaultSourceOut(BaseModel):
@@ -39,6 +43,7 @@ class VaultSourceOut(BaseModel):
     title: str
     chunk_index: int
     chunk_text: str
+    heading_path: Optional[str] = None
     score: float
     vector_similarity: float
     lexical_score: float
@@ -49,8 +54,35 @@ class VaultQueryResponse(BaseModel):
     action_items: List[str] = []
     suggested_title: Optional[str] = None
     sources: List[VaultSourceOut] = []
+    prompt_version: Optional[str] = None
 
 
 class VaultStatusResponse(BaseModel):
     indexed_chunks: int
     total_notes: int
+    embedding_model: str
+    embedding_provider: str
+    stale_model_chunks: int = 0
+    pending_jobs: int = 0
+    failed_jobs: int = 0
+
+
+class IndexingJobOut(BaseModel):
+    id: str
+    note_id: str
+    target_version: int
+    embedding_model: str
+    status: str
+    attempts: int
+    max_attempts: int
+    last_error: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class ReindexResponse(BaseModel):
+    enqueued_notes: int
+    embedding_model: str
