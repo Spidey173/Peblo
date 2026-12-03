@@ -1,3 +1,8 @@
+[project]
+name = "peblo"
+version = "2.1.0"
+requires-python = ">=3.11,<3.14"
+
 [tool.ruff]
 line-length = 120
 target-version = "py311"

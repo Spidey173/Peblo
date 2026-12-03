@@ -26,7 +26,7 @@ from sqlalchemy.pool import QueuePool
 os.environ.setdefault("ENV", "test")
 os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 if not os.environ.get("DATABASE_URL", "").startswith("postgres"):
-    os.environ["DATABASE_URL"] = "postgresql+psycopg2://peblo:peblo@localhost:5432/peblo"
+    os.environ["DATABASE_URL"] = "postgresql+psycopg://peblo:peblo@localhost:5432/peblo"
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 if str(BACKEND_DIR) not in sys.path:

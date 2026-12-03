@@ -56,18 +56,86 @@ Measured reproducibly via `backend/evals/evaluate_rag.py` (`k=3`, `RRF k=60`, `R
 - **Claim Verifier Trade-Off:** `LexicalNLIClaimVerifier` measured `Precision = 1.0000`, `Recall = 0.6667`, `F1 = 0.8000` on `cv01`–`cv12` (missing entity substitutions `cv02`, `cv05`). Tightening `LLMJudgeClaimVerifier` (`qwen/qwen3.8-27b`, [`docs/judge-raw.md`](docs/judge-raw.md)) raised `cv01`–`cv12` to `Precision = 1.0000`, `Recall = 1.0000`, `F1 = 1.0000` at `+600–1100 ms` Groq latency.
 - **In-Process Load Benchmarks:** Numbers in [`LOAD_TEST.md`](LOAD_TEST.md) were measured in-process via `httpx.ASGITransport` + SQLite `QueuePool` (`pool_size=2, max_overflow=2`) rather than against live PostgreSQL + Groq SSE via `k6`.
 
-## One-Command Local Setup
+## Fresh-Clone Setup (macOS, Linux, Windows)
+
+### Prerequisites
+- **Node.js** `>= 20.0.0` (see `.nvmrc`; `npm >= 10`)
+- **Python** `3.11–3.13` (see `.python-version`; `fastembed`/`onnxruntime` wheels do not yet support Python 3.14)
+- **Docker** & **Docker Compose** (for PostgreSQL 16 + `pgvector` and Redis 7)
+
+### Option A: Docker Compose (Recommended for Backend + DB + Redis)
 
 ```bash
-cp .env.example .env
+git clone <your-repo-url>
+cd Peblo
+cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .env
+# Edit .env and set GROQ_API_KEY (and SECRET_KEY for production)
 docker compose up -d --build
 ```
 
-Run migrations and tests:
+Then start the frontend:
 ```bash
-make migrate
-make test
+cd frontend
+cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .env
+npm ci
+npm run dev
 ```
+
+Open `http://localhost:5173` (API runs on `http://localhost:8000`).
+
+### Option B: Local Native Backend + Frontend
+
+1. **Start PostgreSQL (`pgvector`) & Redis:**
+   ```bash
+   docker compose up -d db redis
+   ```
+2. **Create a Python virtual environment, install dependencies, and migrate:**
+   - **macOS / Linux:**
+     ```bash
+     cd backend
+     python3.11 -m venv .venv
+     source .venv/bin/activate
+     pip install -r requirements.txt
+     alembic upgrade head
+     uvicorn app.main:app --reload --port 8000
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     cd backend
+     py -3.11 -m venv .venv
+     .\.venv\Scripts\Activate.ps1
+     pip install -r requirements.txt
+     alembic upgrade head
+     uvicorn app.main:app --reload --port 8000
+     ```
+3. **Optional — run the standalone outbox indexing worker** (in a second terminal from `backend/` with `.venv` active):
+   - **macOS / Linux:** `PYTHONPATH=. python -m app.worker`
+   - **Windows (PowerShell):** `$env:PYTHONPATH="."; python -m app.worker`
+4. **Install and run the frontend** (in a separate terminal):
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+### Tests, Linting & Builds
+
+- **Frontend (all OSes):**
+  ```bash
+  cd frontend
+  npm run lint && npm run typecheck && npm test && npm run build
+  ```
+- **Backend unit tests (no Postgres required):**
+  - **macOS / Linux:** `make test-unit`
+  - **Windows (PowerShell):** `cd backend; $env:EMBEDDING_PROVIDER="test_deterministic"; $env:PYTHONPATH="."; pytest --noconftest tests/test_unit_core.py -v`
+- **Full backend integration suite (requires Docker Postgres):** `make test`
+- **Playwright E2E tests** (install browser binaries once per OS):
+  ```bash
+  cd e2e
+  npm ci
+  npx playwright install
+  npm test
+  ```
 
 ## Architecture Decision Records & Observability
 

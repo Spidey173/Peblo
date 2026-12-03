@@ -155,26 +155,55 @@ def test_logout_revokes_refresh_token(client):
     assert ref_resp.status_code == 401
 
 
-def test_concurrent_refresh_rotation_only_one_succeeds(client):
-    resp = client.post(
-        "/api/auth/signup",
-        json={"email": "race@peblo.app", "username": "raceuser", "password": "Password123!"},
-    )
-    assert resp.status_code == 201
-    rt1, csrf1 = _assert_auth_cookies(resp)
+def test_concurrent_refresh_rotation_only_one_succeeds():
+    """Real PostgreSQL concurrency test: each request gets its own DB session."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
 
-    def _do_refresh():
-        return client.post(
-            "/api/auth/refresh",
-            cookies={settings.REFRESH_COOKIE_NAME: rt1, settings.CSRF_COOKIE_NAME: csrf1},
-            headers={settings.CSRF_HEADER_NAME: csrf1},
-        ).status_code
+    from app.db.database import get_db
+    from app.main import app
+    from app.models.user import User
+    from tests.conftest import engine as pg_engine
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        statuses = list(pool.map(lambda _: _do_refresh(), range(4)))
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=pg_engine)
 
-    assert statuses.count(200) == 1
-    assert all(code in (200, 401) for code in statuses)
+    def override_get_db():
+        db = SessionFactory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as local_client:
+            resp = local_client.post(
+                "/api/auth/signup",
+                json={"email": "race@peblo.app", "username": "raceuser", "password": "Password123!"},
+            )
+            assert resp.status_code == 201
+            rt1, csrf1 = _assert_auth_cookies(resp)
+
+            def _do_refresh():
+                return local_client.post(
+                    "/api/auth/refresh",
+                    cookies={settings.REFRESH_COOKIE_NAME: rt1, settings.CSRF_COOKIE_NAME: csrf1},
+                    headers={settings.CSRF_HEADER_NAME: csrf1},
+                ).status_code
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                statuses = list(pool.map(lambda _: _do_refresh(), range(4)))
+
+            assert statuses.count(200) == 1
+            assert all(code in (200, 401) for code in statuses)
+    finally:
+        app.dependency_overrides.clear()
+        cleanup = SessionFactory()
+        try:
+            cleanup.query(User).filter(User.email == "race@peblo.app").delete()
+            cleanup.commit()
+        finally:
+            cleanup.close()
 
 
 def test_login_wrong_password(client):
