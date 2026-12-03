@@ -25,7 +25,7 @@ eval-rag:
 	cd backend && PYTHONPATH=. python evals/evaluate_rag.py --k 3
 
 lint:
-	ruff check backend/ api/ scripts/
+	ruff check backend/ scripts/
 
 mypy:
 	cd backend && mypy app/ --ignore-missing-imports --no-strict-optional
@@ -40,7 +40,7 @@ test-frontend:
 	cd frontend && npm test
 
 format:
-	ruff format backend/ api/ scripts/
+	ruff format backend/ scripts/
 
 build-frontend:
 	cd frontend && npm run build

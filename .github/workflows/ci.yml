@@ -52,8 +52,8 @@ jobs:
 
       - name: Lint & Format Check with Ruff
         run: |
-          ruff check backend/ api/ scripts/
-          ruff format --check backend/ api/ scripts/
+          ruff check backend/ scripts/
+          ruff format --check backend/ scripts/
 
       - name: Type Check with Mypy
         working-directory: backend

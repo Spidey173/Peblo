@@ -19,7 +19,7 @@ from app.core.observability import (
     render_prometheus_metrics,
     request_id_ctx,
 )
-from app.db.database import engine as db_engine, get_db, is_serverless
+from app.db.database import engine as db_engine, get_db
 from app.services.indexing_service import get_queue_depth, run_indexing_worker_loop
 
 configure_logging(settings.LOG_LEVEL)
@@ -38,7 +38,6 @@ async def lifespan(app: FastAPI):
 
     should_run_worker = (
         settings.INDEXING_WORKER_ENABLED
-        and not is_serverless
         and settings.ENV.lower() != "test"
         and not os.environ.get("PYTEST_CURRENT_TEST")
     )

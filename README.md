@@ -56,20 +56,22 @@ Measured reproducibly via `backend/evals/evaluate_rag.py` (`k=3`, `RRF k=60`, `R
 - **Claim Verifier Trade-Off:** `LexicalNLIClaimVerifier` measured `Precision = 1.0000`, `Recall = 0.6667`, `F1 = 0.8000` on `cv01`–`cv12` (missing entity substitutions `cv02`, `cv05`). Tightening `LLMJudgeClaimVerifier` (`qwen/qwen3.8-27b`, [`docs/judge-raw.md`](docs/judge-raw.md)) raised `cv01`–`cv12` to `Precision = 1.0000`, `Recall = 1.0000`, `F1 = 1.0000` at `+600–1100 ms` Groq latency.
 - **In-Process Load Benchmarks:** Numbers in [`LOAD_TEST.md`](LOAD_TEST.md) were measured in-process via `httpx.ASGITransport` + SQLite `QueuePool` (`pool_size=2, max_overflow=2`) rather than against live PostgreSQL + Groq SSE via `k6`.
 
-## Fresh-Clone Setup (macOS, Linux, Windows)
+## Localhost Setup (macOS, Linux, Windows)
+
+Peblo is configured to run exclusively on `localhost` (`http://localhost:5173` for the frontend, `http://localhost:8000` for the FastAPI backend, and `http://localhost:8000/api` for API endpoints).
 
 ### Prerequisites
 - **Node.js** `>= 20.0.0` (see `.nvmrc`; `npm >= 10`)
 - **Python** `3.11–3.13` (see `.python-version`; `fastembed`/`onnxruntime` wheels do not yet support Python 3.14)
-- **Docker** & **Docker Compose** (for PostgreSQL 16 + `pgvector` and Redis 7)
+- **Docker** & **Docker Compose** (for local PostgreSQL 16 + `pgvector` and Redis 7)
 
-### Option A: Docker Compose (Recommended for Backend + DB + Redis)
+### Option A: Docker Compose (Backend + DB + Redis) + Local Frontend
 
 ```bash
 git clone <your-repo-url>
 cd Peblo
 cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .env
-# Edit .env and set GROQ_API_KEY (and SECRET_KEY for production)
+# Edit .env and set GROQ_API_KEY
 docker compose up -d --build
 ```
 
@@ -81,7 +83,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173` (API runs on `http://localhost:8000`).
+Open `http://localhost:5173` (backend runs on `http://localhost:8000`, API at `http://localhost:8000/api`).
 
 ### Option B: Local Native Backend + Frontend
 

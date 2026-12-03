@@ -1,9 +1,5 @@
-import os
-from typing import Any, Dict
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
@@ -23,20 +19,12 @@ def normalize_postgres_url(url: str) -> str:
 
 db_url = normalize_postgres_url(settings.DATABASE_URL)
 
-# Serverless-safe pooling: NullPool on Vercel/Lambda (paired with provider pooler e.g. Neon/Supabase),
-# small bounded pool with pre_ping for containerized/long-running servers.
-is_serverless = bool(
-    os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or os.environ.get("DB_POOL_MODE") == "null"
+engine = create_engine(
+    db_url,
+    pool_pre_ping=True,
+    pool_size=5,
+    max_overflow=5,
 )
-
-engine_kwargs: Dict[str, Any] = {"pool_pre_ping": True}
-if is_serverless:
-    engine_kwargs["poolclass"] = NullPool
-else:
-    engine_kwargs["pool_size"] = 5
-    engine_kwargs["max_overflow"] = 5
-
-engine = create_engine(db_url, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

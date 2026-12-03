@@ -62,7 +62,6 @@ class Settings(BaseSettings):
         "http://localhost:5174",
         "http://localhost:3000",
         "https://localhost:5173",
-        "https://peblo17.vercel.app",
     ]
 
     model_config = SettingsConfigDict(

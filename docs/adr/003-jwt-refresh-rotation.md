@@ -17,5 +17,5 @@ The application previously relied on `python-jose` (effectively unmaintained) an
 4. **Backward-compatible rollout**: Existing `TokenResponse` fields (`access_token`, `token_type`, `user`) remain unchanged while adding optional `refresh_token` and `expires_in`.
 
 ## Trade-offs
-- **Frontend token storage**: The SPA currently persists tokens in `localStorage` for Vercel cross-origin compatibility; moving refresh tokens to `HttpOnly; Secure; SameSite=Lax` cookies is recommended when serving frontend and API from the same parent domain to eliminate XSS token exfiltration.
-- **In-memory rate limiting**: Sliding-window rate limiting protects auth and AI routes in single-instance deployments; multi-replica production deployments should move rate-limit counters to Redis.
+- **Frontend token storage**: Early SPA builds persisted tokens in `localStorage` for cross-origin local development; ADR-004 subsequently moved refresh tokens to `HttpOnly; SameSite=Strict` cookies and kept access tokens in memory to mitigate XSS token exfiltration.
+- **In-memory rate limiting**: Sliding-window rate limiting initially protected auth and AI routes in single-process runs before ADR-004 moved rate-limit counters to Redis.
